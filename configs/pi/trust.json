@@ -1,4 +1,5 @@
 {
+  "/etc/nixos": true,
   "/home/andrew": true,
   "/mnt/md127/mosusu": true,
   "/mnt/md127/todolist-bun": true

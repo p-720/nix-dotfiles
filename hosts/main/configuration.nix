@@ -931,6 +931,8 @@ ACTION=="add|change", KERNEL=="event[0-9]*", SUBSYSTEM=="input", ATTRS{name}=="T
     spice-vdagent
     inetutils
     zip
+    # antigravity-hub
+    unstable.antigravity-acp
     xsettingsd
     # easyeffects
     # evolution

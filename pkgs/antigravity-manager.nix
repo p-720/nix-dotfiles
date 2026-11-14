@@ -2,12 +2,12 @@
 
 let
   pname = "antigravity-manager";
-  version = "5.0.0";
+  version = "5.0.3";
 
   src = fetchurl {
     url =
       "https://github.com/lbjlaq/Antigravity-Manager/releases/download/v${version}/Antigravity.Tools_${version}_amd64.AppImage";
-    sha256 = "sha256-XkHel60IvxOrtDr0H6u2DeOQPHK1pYwoxQpEIp+fqpQ=";
+    sha256 = "sha256-mlMInJc3XmNuQmofauubBHoJ5Dsgucmkc2tnubNrB28=";
   };
 
   appimageContents = appimageTools.extractType2 { inherit pname version src; };
@@ -15,6 +15,12 @@ in appimageTools.wrapType2 rec {
   inherit pname version src;
 
   extraPkgs = pkgs: with pkgs; [ ];
+
+  # WebKit picks EGL via the nvidia external-platform hooks; the FHS env's own
+  # empty /etc hides the host's, so GBM init fails and the app aborts.
+  extraBwrapArgs = [
+    "--ro-bind-try /etc/egl/egl_external_platform.d /etc/egl/egl_external_platform.d"
+  ];
 
   desktopItem = makeDesktopItem {
     name = pname;
