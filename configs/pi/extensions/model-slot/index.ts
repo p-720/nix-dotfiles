@@ -9,7 +9,7 @@ import path from "node:path";
 import { Type } from "typebox";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 
-import { SlotClient, type SlotState, normalizeUrl } from "./client.ts";
+import { SlotClient, type AcquireResult, type SlotState, normalizeUrl } from "./client.ts";
 
 interface SlotConfig {
 	endpoints: (string | { url: string; maxConcurrent?: number })[];
@@ -144,6 +144,8 @@ export default function (pi: ExtensionAPI) {
 	let connectAttempts = 0;
 	let claimed = false;
 	let gaveUpConnecting = false;
+	// Edge-triggered so a broker that stays down says it once instead of once per request.
+	let brokerLostNotice = false;
 	const waiting = new Map<string, { startedAt: number; timer: NodeJS.Timeout | null; notifiedAt: number | null }>();
 
 	const releaseLease = (): void => {
@@ -152,13 +154,15 @@ export default function (pi: ExtensionAPI) {
 		leaseEndpoint = null;
 	};
 
-	const ensureClient = async (ctx: ExtensionContext): Promise<SlotClient | null> => {
+	// `force` skips the retry backoff: a socket that died mid-wait is proof the broker is gone, so
+	// waiting out the backoff here would only let the request slip past the gate.
+	const ensureClient = async (ctx: ExtensionContext, force = false): Promise<SlotClient | null> => {
 		if (client !== null && client.connected) return client;
 		// A missing broker is retried instead of latched: a T3 turn gets its own pi process, and
 		// one failed attempt at process start would otherwise run the whole thread ungated.
 		if (gaveUpConnecting) return null;
 		const since = Date.now() - lastConnectAttemptAt;
-		if (since < CONNECT_RETRY_MS) return null;
+		if (!force && since < CONNECT_RETRY_MS) return null;
 		lastConnectAttemptAt = Date.now();
 		connectAttempts += 1;
 		const candidate = new SlotClient(labelFor(ctx));
@@ -237,6 +241,7 @@ export default function (pi: ExtensionAPI) {
 		releaseLease();
 		humanHold = false;
 		selfReported = false;
+		brokerLostNotice = false;
 		// Only sessions that can actually hit a gated endpoint attach to the broker.
 		if (gatedEndpoint(cfg, ctx.model?.baseUrl) !== null) {
 			registerAskHuman();
@@ -254,11 +259,30 @@ export default function (pi: ExtensionAPI) {
 		client = null;
 	});
 
+	// Wait for a slot, saying so once per wait. Never rejects: `unavailable` is the dead-socket case.
+	const acquireQueued = async (active: SlotClient, endpoint: string, signal: AbortSignal | undefined): Promise<AcquireResult> => {
+		const reqId = `req-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+		const entry = { startedAt: Date.now(), timer: null as NodeJS.Timeout | null, notifiedAt: null as number | null };
+		waiting.set(reqId, entry);
+		try {
+			return await active.acquire(endpoint, signal, reqId);
+		} finally {
+			if (entry.timer !== null) clearTimeout(entry.timer);
+			waiting.delete(reqId);
+		}
+	};
+
+	const warnUngated = (ctx: ExtensionContext): void => {
+		if (brokerLostNotice) return;
+		brokerLostNotice = true;
+		ctx.ui.notify("model slot broker lost: running ungated", "warning");
+	};
+
 	// A handler failure here must not fail the turn: waiting is the whole point.
 	pi.on("before_provider_request", async (event, ctx) => {
 		const endpoint = gatedEndpoint(cfg, ctx.model?.baseUrl);
 		if (endpoint === null) return event.payload;
-		const active = await ensureClient(ctx);
+		let active = await ensureClient(ctx);
 		if (active === null) return event.payload;
 		registerAskHuman();
 
@@ -267,15 +291,24 @@ export default function (pi: ExtensionAPI) {
 		if (lease !== null && leaseEndpoint === endpoint) return event.payload;
 		// Never queue behind a lease this same process left over on a different endpoint.
 		releaseLease();
-		const reqId = `req-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-		const entry = { startedAt: Date.now(), timer: null as NodeJS.Timeout | null, notifiedAt: null as number | null };
-		waiting.set(reqId, entry);
 
-		const result = await active.acquire(endpoint, ctx.signal, reqId);
-		if (entry.timer !== null) clearTimeout(entry.timer);
-		waiting.delete(reqId);
+		let result = await acquireQueued(active, endpoint, ctx.signal);
+		if (result.status === "unavailable") {
+			// A dead socket means the broker is gone (it idle-exits once its last client drops, which is
+			// what a finishing subagent leaves behind), not a refusal: raise a new broker - never reuse the
+			// dead client - and try again, since ungating on every blip is the pile-up this gate prevents.
+			active.close();
+			if (client === active) client = null;
+			active = await ensureClient(ctx, true);
+			if (active === null) {
+				warnUngated(ctx);
+				return event.payload;
+			}
+			result = await acquireQueued(active, endpoint, ctx.signal);
+		}
 
 		if (result.status === "granted") {
+			brokerLostNotice = false;
 			lease = result.reqId ?? null;
 			leaseEndpoint = endpoint;
 			if (claimed) active.priority(true);
@@ -285,8 +318,7 @@ export default function (pi: ExtensionAPI) {
 			return event.payload;
 		}
 		if (result.status === "aborted") return event.payload;
-		ungated = true;
-		ctx.ui.notify("model slot broker lost: running ungated", "warning");
+		warnUngated(ctx);
 		return event.payload;
 	});
 

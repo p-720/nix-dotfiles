@@ -13,8 +13,9 @@ Nothing in T3 Code is changed. This is a pi extension plus a broker daemon.
 - `slotd.mts` - the broker: one per machine, unix socket, newline-delimited JSON. Started detached by
   the first gated pi, exits ~30s after the last one detaches.
 - `config.json` - knobs below.
-- `test/` - `node --test test/daemon.test.mts test/gate.test.mts test/ask-human.test.mts`
-  (`gate.test.mts` spawns real pi processes against a scripted endpoint; takes ~10s).
+- `test/` - `node --test --test-concurrency=1 test/*.test.mts`
+  (`gate.test.mts` and `broker-loss.test.mts` spawn real pi processes against a scripted endpoint;
+  the files share fixed ports, so they must not run in parallel).
 
 ## config.json
 
@@ -56,4 +57,5 @@ do not want gated just needs a different `baseUrl`.
 ## Turning it off
 
 Delete or move `~/.pi/agent/extensions/model-slot`, or set `endpoints` to `[]`. If the broker cannot be
-reached, pi runs ungated rather than blocking the turn.
+reached, pi runs ungated rather than blocking the turn. A broker that dies under a queued request is
+re-raised and the request retried once first - it only runs ungated when that comes back empty.
