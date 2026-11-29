@@ -151,7 +151,7 @@ class RingRadius(unittest.TestCase):
         for z in (13, 15, 17):
             want = config.RADIUS_M / mpp_at(z)
             self.assertGreater(want, 0)
-            self.assertAlmostEqual(round(1000 / mpp_at(z)), want, delta=1)
+            self.assertAlmostEqual(round(config.RADIUS_M / mpp_at(z)), want, delta=1)
 
 
 class DrawOrder(unittest.TestCase):

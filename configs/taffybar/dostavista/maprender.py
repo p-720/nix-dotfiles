@@ -267,7 +267,7 @@ def render(pts, out, home=None, radius_m=None, w=None, h=None):
             if not all(paths):
                 continue
             grid = os.path.join(tmp, "grid.png")
-            if subprocess.run(["magick", "montage", "-tile", "%dx%d" % (cols, rows),
+            if subprocess.run([config.MAGICK_BIN, "montage", "-tile", "%dx%d" % (cols, rows),
                                "-geometry", "+0+0", "-background", "none"]
                               + list(paths) + [grid],
                               check=False, stdout=subprocess.DEVNULL,
@@ -280,7 +280,7 @@ def render(pts, out, home=None, radius_m=None, w=None, h=None):
             radius_px = int(round((radius_m or config.RADIUS_M) / mpp(pts[0][0], z))) if home else 0
             square_px = home_px if home_px and 0 <= home_px[0] < w and 0 <= home_px[1] < h else None
             chevron = _chevron(home_px, w, h) if home_px and square_px is None else None
-            cmd = ["magick", grid, "-crop", "%dx%d+%d+%d" % (w, h, crop_x, crop_y),
+            cmd = [config.MAGICK_BIN, grid, "-crop", "%dx%d+%d+%d" % (w, h, crop_x, crop_y),
                    "+repage", "-draw",
                    _draw_cmd(order_px, home_px, square_px, radius_px, chevron),
                    # the zoom stamp is a separate -annotate, not a draw primitive:

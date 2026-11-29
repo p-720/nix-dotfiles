@@ -1,6 +1,7 @@
 """Knobs for the dostavista widget. Edit freely: nothing here is compiled, the
 poller re-reads it on restart and the taffybar side reads no config at all."""
 import os
+import shutil
 
 # Ленинский пр. 77к1 — Yandex's own point for the building, 3 m from the
 # constants the LSPosed module filters server-side with. Typed DMS for the same
@@ -9,8 +10,10 @@ import os
 HOME_LAT = 55.685782
 HOME_LON = 37.543201
 
-# applied to first AND last point server-side, then to every point locally
-RADIUS_M = 1000
+# applied to first AND last point server-side, then to every point locally.
+# It is a query parameter, not a constant baked into the app: the handover
+# measured 2000 m working server-side, so 1500 m needs no LSPosed-side change.
+RADIUS_M = 1500
 
 POLL_WORKING_S = 30
 POLL_IDLE_S = 300
@@ -19,17 +22,15 @@ NEW_HIGHLIGHT_S = 300
 MAX_CONSECUTIVE_FAILURES = 3
 SEEN_TTL_S = 12 * 3600
 
-TOP_N = 5
-# The card image sizes itself to these, and the tooltip lays two per row
-# (dvCardsPerRow in taffybar.hs), so width is paid for twice - this makes the
-# tooltip about 1260 px across, and 5 slots means 3 rows of 308 px. Width is the
-# only zoom knob left, because maprender.fit_zoom caps nothing and keeps home in
-# the fit. At this size a card holds a horizontal spread to 1120 m and a vertical
-# one to 824 m before it drops from z15 to z14 - height binds first, since the
-# rows stack and the screen does not, so a stop 1 km straight north of home still
-# gets the wide card. That card is where the whole 1 km ring becomes visible, so
-# it reads as a scale reference rather than as emptiness. Home never gets cut off
-# at any size; that is what fit_zoom guarantees.
+# Maximum orders exported into state.json and rendered for the bar tooltip.
+# taffybar.hs dynamically lays cards across up to the monitor width and caps rows
+# to the monitor height, then pages through the rest on mouse-wheel scroll.
+TOP_N = 24
+# The card image sizes itself to these. At this size a card holds a horizontal
+# spread to 1120 m and a vertical one to 824 m before it drops from z15 to z14.
+# At a 1.5 km radius the two ends can be 3 km apart, so more cards now start at
+# z14, which is also where the whole ring fits and reads as a scale reference.
+# Home never gets cut off at any size; that is what fit_zoom guarantees.
 PREVIEW_W = 440
 PREVIEW_H = 308
 PREVIEW_ZOOM_MAX = 17
@@ -55,6 +56,16 @@ PREVIEW_DIR = os.path.join(_cache_root, "previews")
 TILE_CACHE_DIR = os.path.join(_cache_root, "tiles")
 STATE_PATH = os.path.join(_cache_root, "state.json")
 SEEN_PATH = os.path.join(_cache_root, "seen.json")
+# written by the live poller so a left-click on the bar can SIGUSR1 it for an
+# immediate poll (the idle sleep is 300 s - far too long after going online)
+PID_PATH = os.path.join(_cache_root, "poller.pid")
+
+# A --user unit gets systemd's minimal PATH (coreutils/findutils/grep/sed/systemd)
+# and never sees /run/current-system/sw/bin, so "magick" and "notify-send" are
+# simply not found there. The service unit also exports a real PATH; this is the
+# belt-and-braces fallback for hand-run polls and for before that unit is rebuilt.
+MAGICK_BIN = shutil.which("magick") or "/run/current-system/sw/bin/magick"
+NOTIFY_BIN = shutil.which("notify-send") or "/run/current-system/sw/bin/notify-send"
 
 # deny_reason is a 7-valued enum, not a boolean: matching "any non-null" reads
 # "you are banned" as "you are offline" and the widget goes quiet on a block.

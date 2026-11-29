@@ -12,6 +12,8 @@ import json
 import os
 import sys
 import tempfile
+import threading
+import time
 import unittest
 from datetime import datetime, timedelta
 from types import SimpleNamespace
@@ -109,16 +111,17 @@ class Text(unittest.TestCase):
 
 class Summary(unittest.TestCase):
     def test_sorted_by_money_and_truncated(self):
-        orders = [mk(order_id=i) for i in range(7)]
+        n = config.TOP_N + 2
+        orders = [mk(order_id=i) for i in range(n)]
         for i, o in enumerate(orders):
             o["list_currency"] = "%d.00" % (100 + i * 10)
         s = feed.summarize(orders, NOW)
-        self.assertEqual(s["count"], 7)
-        self.assertEqual(s["total_rub"], sum(100 + i * 10 for i in range(7)))
+        self.assertEqual(s["count"], n)
+        self.assertEqual(s["total_rub"], sum(100 + i * 10 for i in range(n)))
         self.assertEqual(len(s["orders"]), config.TOP_N)
-        self.assertEqual(s["more"], 7 - config.TOP_N)
-        self.assertEqual(s["orders"][0]["money"], 160)
-        self.assertEqual(s["orders"][-1]["money"], 120)
+        self.assertEqual(s["more"], 2)
+        self.assertEqual(s["orders"][0]["money"], 100 + (n - 1) * 10)
+        self.assertEqual(s["orders"][-1]["money"], 100 + 2 * 10)
 
     def test_deadlines_are_not_compared_as_text(self):
         # 00:15 tomorrow must lose to 10:57 today; the today-rule drops the former
@@ -362,6 +365,48 @@ class BarContract(unittest.TestCase):
             self.assertIn(expected, doc["word"] or "")
             self.assertIn(expected, doc["line"])
             self.check(doc)
+
+
+class ExternalBins(unittest.TestCase):
+    def test_fallbacks_point_at_real_executables(self):
+        # the poller runs with systemd's minimal PATH; a lazy name here turns
+        # into FileNotFoundError on the first eligible order, killing the unit
+        for name in ("MAGICK_BIN", "NOTIFY_BIN"):
+            path = getattr(config, name)
+            self.assertTrue(os.access(path, os.X_OK), "%s = %s" % (name, path))
+
+
+class ManualRefresh(unittest.TestCase):
+    def test_wake_returns_early_when_flag_set(self):
+        # PEP 475 resumes a plain time.sleep after a signal handler, so the
+        # wait has to be sliced; a click must not sit out the whole idle delay
+        runtime = {"refresh": False}
+        def poke():
+            time.sleep(0.05)
+            runtime["refresh"] = True
+        t = threading.Thread(target=poke)
+        t.start()
+        start = time.monotonic()
+        poller.wait_for_next_poll(runtime, 30)
+        t.join()
+        self.assertLess(time.monotonic() - start, 1.0)
+
+    def test_wake_otherwise_waits_the_full_delay(self):
+        runtime = {"refresh": False}
+        start = time.monotonic()
+        poller.wait_for_next_poll(runtime, 0.6)
+        self.assertGreaterEqual(time.monotonic() - start, 0.5)
+
+    def test_pidfile_is_written_for_the_click_handler(self):
+        with tempfile.TemporaryDirectory() as d:
+            old = config.PID_PATH
+            config.PID_PATH = os.path.join(d, "poller.pid")
+            try:
+                poller.save_pid(4242)
+                with open(config.PID_PATH) as f:
+                    self.assertEqual(f.read().strip(), "4242")
+            finally:
+                config.PID_PATH = old
 
 
 if __name__ == "__main__":

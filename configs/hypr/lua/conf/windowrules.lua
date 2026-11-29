@@ -88,7 +88,7 @@ hl.window_rule({ match = { class = "com.chatterino." }, float = true, border_siz
 
 -- Workspace assignments
 hl.window_rule({ match = { class = "brave-calendar.google.com__-Default" }, workspace = "10", max_size = { 200, 200 } })
-hl.window_rule({ match = { class = "org.telegram.desktop" }, workspace = "11" })
+hl.window_rule({ match = { class = "org.telegram.desktop" }, workspace = "10" })
 hl.window_rule({ match = { class = "max" }, workspace = "12" })
 hl.window_rule({ match = { class = "max" }, fullscreen_state = "0 1" })
 

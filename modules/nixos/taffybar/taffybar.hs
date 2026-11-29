@@ -41,6 +41,7 @@ import qualified GI.Gdk.Structs.EventButton as GdkButton
 import qualified GI.Gdk.Structs.EventMotion as GdkMotion
 import qualified GI.Gdk.Structs.EventScroll as GdkScroll
 import qualified GI.Gdk.Structs.Rectangle as GdkRectangle
+import qualified GI.GdkPixbuf as GdkPixbuf
 import qualified GI.Gtk as Gtk
 import qualified Network.Connection as NC
 import qualified StatusNotifier.Tray as Tray
@@ -52,7 +53,7 @@ import System.IO.Unsafe (unsafePerformIO)
 import System.Posix.Files (getFileStatus, modificationTime)
 import System.Posix.Process (exitImmediately)
 import System.Posix.Types (EpochTime)
-import System.Posix.Signals (Handler (Catch), installHandler, sigTERM, signalProcessGroup)
+import System.Posix.Signals (Handler (Catch), installHandler, sigTERM, sigUSR1, signalProcess, signalProcessGroup)
 import System.Process
 import System.Random (randomIO)
 import System.Taffybar (dyreTaffybar, getTaffyFile)
@@ -1860,13 +1861,32 @@ addWorkspaceScroll widget = do
 -- The poller (modules/nixos/dostavista, a systemd user unit) makes every
 -- decision - shift state, filters, map previews, notifications - and this
 -- widget only paints state.json, so tuning a filter never costs a bar
--- recompile. No click or scroll: it shows, it does not act.
+-- recompile. Left click nudges the poller into an immediate poll: it sleeps 300 s
+-- while the courier is offline, which is far too long after going online in the
+-- app. Wheel scroll pages through the eligible orders shown in the tooltip.
 
 dvStateFile :: IO FilePath
 dvStateFile = getXdgDirectory XdgCache "dostavista/state.json"
 
-dvSlots :: Int
-dvSlots = 5
+dvPidFile :: IO FilePath
+dvPidFile = getXdgDirectory XdgCache "dostavista/poller.pid"
+
+-- The pidfile names the live poller; the cmdline check stops a recycled pid
+-- from receiving SIGUSR1 (whose default action would kill an unrelated process)
+-- if the service died between the poller writing the file and the click.
+dvRefresh :: FilePath -> IO ()
+dvRefresh pidPath = do
+  raw <- catch (BS.readFile pidPath) (\(_ :: IOException) -> pure BS.empty)
+  case readMaybe (BC.unpack raw) :: Maybe Int of
+    Nothing -> pure ()
+    Just pid -> do
+      cmd <- catch (BS.readFile ("/proc/" ++ show pid ++ "/cmdline"))
+                   (\(_ :: IOException) -> pure BS.empty)
+      when (BC.isInfixOf "poller.py" cmd) $
+        catch (signalProcess sigUSR1 (fromIntegral pid)) (\(_ :: IOException) -> pure ())
+
+dvMaxSlots :: Int
+dvMaxSlots = 24
 
 data DVOrder = DVOrder
   { dvoLines :: ![T.Text]
@@ -1952,43 +1972,39 @@ dvSetLine label box d = do
 dvErrorDoc :: T.Text -> DVDoc
 dvErrorDoc detail = DVDoc "error" False (T.pack "\x25C8 \x26A0") detail False False 0 []
 
--- The tooltip rows are built once and refilled on every hover: query-tooltip
+-- The tooltip grid is built once and refilled on every hover/scroll: query-tooltip
 -- re-fires whenever the pointer re-enters, and a fresh box per query leaks its
--- children into GTK's single tooltip window. Contents only change on a hover,
--- so a poll that outlasts a glance never reorders the list under the cursor.
--- Cards sit two per row: the preview wants to be big enough to read the streets
--- at a glance, and stacking 5 of them in one column makes a tooltip taller than
--- the bar-to-cursor gap. Two across keeps the height near one column's worth of
--- small cards while doubling the map.
-dvCardsPerRow :: Int
-dvCardsPerRow = 2
+-- children into GTK's single tooltip window. Columns expand up to the monitor's
+-- width and rows cap to the monitor's height so a 5+ order burst never clips off
+-- the top of the screen; scrolling on the bar widget pages through the rest.
 
 data DVTooltip = DVTooltip
   { dvTipBox :: Gtk.Box
-  , dvTipCards :: [(Gtk.Box, [Gtk.Label], Gtk.Image)]  -- in slot order, rows flattened
+  , dvTipGrid :: Gtk.Grid
+  , dvTipCards :: [(Gtk.Box, [Gtk.Label], Gtk.Image)]
   , dvTipFooter :: Gtk.Label
+  , dvTipGridState :: IORef (Int, Int)
   }
 
 dvBuildTooltip :: IO DVTooltip
 dvBuildTooltip = do
   outer <- Gtk.boxNew Gtk.OrientationVertical 8
   _ <- widgetSetClassGI outer "dostavista-preview"
-  cards <- replicateM dvSlots dvCard
+  grid <- Gtk.gridNew
+  Gtk.gridSetRowSpacing grid 8
+  Gtk.gridSetColumnSpacing grid 8
+  cards <- replicateM dvMaxSlots dvCard
   footer <- Gtk.labelNew Nothing
   Gtk.labelSetXalign footer 0
   -- deliberately not wrapped: the cards already set the tooltip's width, and a
-  -- wrapped footer breaks amounts mid-number ("топ 1 / 354 ₽")
+  -- wrapped footer breaks amounts mid-number ("\x0442\x043e\x043f 1 / 354 \x20bd")
   Gtk.widgetSetHalign footer Gtk.AlignStart
-  forM_ [0, dvCardsPerRow .. dvSlots - 1] $ \start -> do
-    row <- Gtk.boxNew Gtk.OrientationHorizontal 8
-    forM_ [start .. min (start + dvCardsPerRow - 1) (dvSlots - 1)] $ \i ->
-      Gtk.boxPackStart row (fst3 (cards !! i)) False False 0
-    Gtk.boxPackStart outer row False False 0
+  Gtk.boxPackStart outer grid False False 0
   Gtk.boxPackStart outer footer False False 0
   Gtk.widgetShowAll outer
-  pure $ DVTooltip outer cards footer
+  gridState <- newIORef (0, 0)
+  pure $ DVTooltip outer grid cards footer gridState
   where
-    fst3 (a, _, _) = a
     dvCard = do
       card <- Gtk.boxNew Gtk.OrientationHorizontal 8
       img <- Gtk.imageNew
@@ -1996,7 +2012,7 @@ dvBuildTooltip = do
       labels <- replicateM 3 (Gtk.labelNew Nothing)
       forM_ labels $ \l -> do
         -- wrap on with a hard char cap: without it the longest order line sets
-        -- the card width and two cards across would need a monitor-width tooltip
+        -- the card width and multi-column layouts would overflow
         Gtk.labelSetLineWrap l True
         Gtk.labelSetMaxWidthChars l 28
         -- left, not centred: the label widget fills the column GTK sized to the
@@ -2005,47 +2021,162 @@ dvBuildTooltip = do
         Gtk.boxPackStart texts l False False 0
       Gtk.containerAdd card img
       Gtk.containerAdd card texts
+      Gtk.widgetShowAll card
       pure (card, labels, img)
 
-dvFillTooltip :: Maybe DVDoc -> DVTooltip -> IO ()
-dvFillTooltip mdoc tip = do
+dvMonitorSize :: Gtk.IsWidget w => w -> Maybe (Int, Int) -> IO (Int, Int)
+dvMonitorSize _ (Just (w, h)) | w > 0 && h > 0 = pure (w, h)
+dvMonitorSize widget _ = do
+  maybeWin <- Gtk.widgetGetWindow widget
+  mbox <- case maybeWin of
+    Nothing -> pure Nothing
+    Just win -> do
+      display <- Gdk.windowGetDisplay win
+      catchAny
+        (Gdk.displayGetMonitorAtWindow display win >>= monitorBox)
+        (\_ -> pure Nothing)
+  pure $ case mbox of
+    Just (_, _, w, h) | w > 0 && h > 0 -> (w, h)
+    _ -> (1920, 1080)
+
+dvGridBounds :: (Int, Int) -> (Int, Int) -> (Int, Int)
+dvGridBounds (monW, monH) (imgW, imgH) =
+  let -- card = map (imgW + 2px border) + 8px gap + ~260px wrapped text (28ch)
+      cardW = imgW + 2 + 8 + 260
+      cardH = max (imgH + 2) 180
+      availW = max 400 (monW - 36)
+      -- reserve bar (30) + footer (~50) + tooltip padding/margin (~100) so the
+      -- top row never clips above the screen edge
+      availH = max 340 (monH - 180)
+      maxCols = max 1 ((availW + 8) `div` (cardW + 8))
+      maxRows = max 1 ((availH + 8) `div` (cardH + 8))
+   in (maxCols, min dvMaxSlots (maxCols * maxRows))
+
+dvMaxOffset :: Int -> Int -> Int -> Int
+dvMaxOffset total cols pageSize
+  | total <= pageSize || cols <= 0 = 0
+  | otherwise = ((total - pageSize + cols - 1) `div` cols) * cols
+
+dvSampleImageSize :: [DVOrder] -> IO (Int, Int)
+dvSampleImageSize orders =
+  case listToMaybe [T.unpack p | o <- orders, Just p <- [dvoPng o]] of
+    Nothing -> pure (440, 308)
+    Just path ->
+      catchAny
+        ( do
+            (mfmt, w, h) <- GdkPixbuf.pixbufGetFileInfo path
+            pure $ case mfmt of
+              Just _ | w > 0 && h > 0 -> (fromIntegral w, fromIntegral h)
+              _ -> (440, 308)
+        )
+        (\_ -> pure (440, 308))
+
+dvFillTooltip :: (Int, Int) -> Int -> Maybe DVDoc -> DVTooltip -> IO (Int, Int, Int)
+dvFillTooltip monSize offset mdoc tip = do
+  let orders = maybe [] dvOrders mdoc
+      total = length orders
+  imgSize <- dvSampleImageSize orders
+  let (maxCols, pageSize) = dvGridBounds monSize imgSize
+      maxOff = dvMaxOffset total maxCols pageSize
+      offset' = max 0 (min offset maxOff)
+      slice = take pageSize (drop offset' orders)
+      shownCount = length slice
+      cols = if shownCount == 0 then 1 else min maxCols shownCount
+
+  prevLayout <- readIORef (dvTipGridState tip)
+  when (prevLayout /= (cols, shownCount)) $ do
+    children <- Gtk.containerGetChildren (dvTipGrid tip)
+    mapM_ (Gtk.containerRemove (dvTipGrid tip)) children
+    forM_ [0 .. shownCount - 1] $ \i -> do
+      let (card, _, _) = dvTipCards tip !! i
+          col = fromIntegral (i `mod` cols)
+          row = fromIntegral (i `div` cols)
+      Gtk.gridAttach (dvTipGrid tip) card col row 1 1
+    writeIORef (dvTipGridState tip) (cols, shownCount)
+  Gtk.widgetSetVisible (dvTipGrid tip) (shownCount > 0)
+
+  forM_ (zip [0 ..] slice) $ \(i, order) -> do
+    let (card, labels, image) = dvTipCards tip !! i
+    Gtk.widgetSetVisible card True
+    let texts = take 3 (dvoLines order) ++ replicate (max 0 (3 - length (dvoLines order))) T.empty
+    zipWithM_ (\l txt -> Gtk.labelSetText l txt >> Gtk.widgetSetVisible l (not (T.null txt))) labels texts
+    mpix <- case dvoPng order of
+      Nothing -> pure Nothing
+      Just p -> getPixbufFromFilePath (T.unpack p)
+    Gtk.imageSetFromPixbuf image mpix
+
   let detail = maybe T.empty dvDetail mdoc
-      moreNote = case fmap dvMore mdoc of
-        Just n | n > 0 -> T.pack (printf "\x2026 и ещё %d" n)
-        _ -> T.empty
-      note = T.intercalate "\n" (filter (not . T.null) [detail, moreNote])
+      moreUnloaded = maybe 0 dvMore mdoc
+      scrollNote
+        | total > shownCount =
+            let lo = offset' + 1
+                hi = offset' + shownCount
+                extra :: String
+                extra = if moreUnloaded > 0 then printf ", +\x0435\x0449\x0451 %d" moreUnloaded else ""
+             in T.pack (printf "\x043f\x043e\x043a\x0430\x0437\x0430\x043d\x044b %d\x2013%d \x0438\x0437 %d%s (\x043f\x0440\x043e\x043a\x0440\x0443\x0442\x043a\x0430)" lo hi total extra)
+        | moreUnloaded > 0 =
+            T.pack (printf "\x2026 \x0438 \x0435\x0449\x0451 %d" moreUnloaded)
+        | otherwise = T.empty
+      note = T.intercalate "\n" (filter (not . T.null) [detail, scrollNote])
   Gtk.labelSetText (dvTipFooter tip) note
   Gtk.widgetSetVisible (dvTipFooter tip) (not (T.null note))
-  let orders = maybe [] dvOrders mdoc
-  forM_ [0 .. dvSlots - 1] $ \i -> do
-    let (card, labels, image) = dvTipCards tip !! i
-    case drop i orders of
-      [] -> Gtk.widgetSetVisible card False
-      (order : _) -> do
-        Gtk.widgetSetVisible card True
-        let texts = take 3 (dvoLines order) ++ replicate (max 0 (3 - length (dvoLines order))) T.empty
-        zipWithM_ (\l txt -> Gtk.labelSetText l txt >> Gtk.widgetSetVisible l (not (T.null txt))) labels texts
-        mpix <- case dvoPng order of
-          Nothing -> pure Nothing
-          Just p -> getPixbufFromFilePath (T.unpack p)
-        Gtk.imageSetFromPixbuf image mpix
+  pure (maxCols, pageSize, offset')
 
 dostavistaWidget :: TaffyIO Gtk.Widget
 dostavistaWidget = do
+  strutBox <- barStrutMonitorBox
+  let fallbackMon = (\(_, _, w, h) -> (w, h)) <$> strutBox
+      initBounds = dvGridBounds (fromMaybe (1920, 1080) fallbackMon) (440, 308)
   label <- liftIO $ Gtk.labelNew Nothing
-  lab <- Gtk.toWidget label
-  box <- moduleWrap "dostavista" lab
+  lab <- liftIO $ Gtk.toWidget label
+  -- deliberately no moduleWrap / addWorkspaceScroll: wheel scroll pages the
+  -- tooltip options instead of switching workspaces
+  box <- liftIO Gtk.eventBoxNew
+  _ <- widgetSetClassGI box "module"
+  _ <- widgetSetClassGI box "dostavista"
+  inner <- liftIO $ padded lab
   liftIO $ do
+    Gtk.containerAdd box inner
+    Gtk.widgetShowAll box
     -- start hidden: the first read decides, and an empty square on a fresh bar
     -- looks like a widget that is broken rather than one with nothing to say
     Gtk.widgetSetVisible box False
     Gtk.widgetSetHasTooltip box True
+    Gtk.widgetAddEvents box [Gdk.EventMaskScrollMask]
   docRef <- liftIO $ newIORef (Nothing :: Maybe DVDoc)
   tipRef <- liftIO $ newIORef (Nothing :: Maybe DVTooltip)
+  offsetRef <- liftIO $ newIORef (0 :: Int)
+  layoutRef <- liftIO $ newIORef initBounds
   path <- liftIO dvStateFile
+  pidPath <- liftIO dvPidFile
+  _ <- liftIO $
+    Gtk.onWidgetButtonPressEvent box $ \event -> do
+      button <- GdkButton.getEventButtonButton event
+      when (button == 1) $ dvRefresh pidPath
+      pure True
+  _ <- liftIO $
+    Gtk.onWidgetScrollEvent box $ \event -> do
+      step <- scrollStep event
+      case step of
+        Nothing -> pure True
+        Just up -> do
+          doc <- readIORef docRef
+          (cols, pageSize) <- readIORef layoutRef
+          let total = maybe 0 (length . dvOrders) doc
+              maxOff = dvMaxOffset total cols pageSize
+              delta = if up then (-cols) else cols
+          modifyIORef' offsetRef (\off -> max 0 (min maxOff (off + delta)))
+          -- GTK hides the active tooltip after GDK_SCROLL is handled, so
+          -- re-trigger on the next idle tick to redraw it with the new page
+          postGUIASync $ do
+            maybeDisplay <- Gdk.displayGetDefault
+            maybe (pure ()) Gtk.tooltipTriggerTooltipQuery maybeDisplay
+          pure True
   _ <- liftIO $
     Gtk.onWidgetQueryTooltip box $ \_ _ _ tip -> do
       doc <- readIORef docRef
+      off <- readIORef offsetRef
+      monSize <- dvMonitorSize box fallbackMon
       cached <- readIORef tipRef
       built <- case cached of
         Just t -> pure t
@@ -2053,7 +2184,9 @@ dostavistaWidget = do
           t <- dvBuildTooltip
           writeIORef tipRef (Just t)
           pure t
-      dvFillTooltip doc built
+      (cols, pageSize, off') <- dvFillTooltip monSize off doc built
+      writeIORef layoutRef (cols, pageSize)
+      writeIORef offsetRef off'
       Gtk.tooltipSetCustom tip (Just (dvTipBox built))
       pure True
   _ <- liftIO . forkIO $ forever $
@@ -2080,7 +2213,7 @@ dostavistaWidget = do
     -- the bar watches a file the poller writes; 2 s is enough to catch a dead
     -- unit long before the 900 s stale window, and reading a few KB costs nothing
     >> threadDelay 2000000
-  pure box
+  liftIO $ Gtk.toWidget box
 
 padded :: Gtk.IsWidget widget => widget -> IO Gtk.Widget
 padded child = do

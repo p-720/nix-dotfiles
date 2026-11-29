@@ -17,6 +17,11 @@ let
     # configuration.nix hardcode the same address for the same reason. A missing
     # bus is not fatal: the poller logs the failed notification and keeps polling.
     export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+    # maprender shells out to magick and notify() to notify-send. A --user unit
+    # inherits only systemd's minimal PATH, so without this the first poll that
+    # finds an eligible order dies with FileNotFoundError: 'magick' (and the
+    # click-triggered poll is exactly the one that tends to find it).
+    export PATH="${lib.makeBinPath [ pkgs.imagemagick pkgs.libnotify ]}:$PATH"
     # otherwise journald buffers the poll log until the process exits
     export PYTHONUNBUFFERED=1
     # the symlinked path, not the store: editing config.py and restarting the

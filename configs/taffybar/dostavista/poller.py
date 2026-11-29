@@ -16,6 +16,7 @@ import argparse
 import hashlib
 import json
 import os
+import signal
 import subprocess
 import sys
 import time
@@ -78,6 +79,25 @@ def save_json(path, obj):
     os.replace(tmp, path)  # the bar reads this while we write it
 
 
+def save_pid(pid):
+    """Only the long-running poller writes this; a --once run must not clobber it."""
+    os.makedirs(os.path.dirname(config.PID_PATH), exist_ok=True)
+    with open(config.PID_PATH, "w") as f:
+        f.write("%d\n" % pid)
+
+
+def wait_for_next_poll(runtime, seconds):
+    """Sleep until the next scheduled tick, or until SIGUSR1 sets the flag.
+
+    PEP 475 retries time.sleep after a handler returns without raising, so a
+    single long sleep would swallow the wake-up. Checking in short slices keeps
+    the click latency below a quarter second without a self-pipe or threads.
+    """
+    deadline = time.time() + max(1, seconds)
+    while not runtime["refresh"] and time.time() < deadline:
+        time.sleep(min(0.25, deadline - time.time()))
+
+
 def notify_enabled(args):
     return not args.no_notify and not args.once and not args.line
 
@@ -87,7 +107,7 @@ def notify(args, summary, body):
         log("would notify: %s | %s" % (summary, body.replace("\n", " / ")))
         return
     try:
-        subprocess.run(["notify-send", "--app-name=Dostavista", "--urgency=normal",
+        subprocess.run([config.NOTIFY_BIN, "--app-name=Dostavista", "--urgency=normal",
                         "--expire-time=10000", "--hint", "string:stack_tag:dostavista",
                         summary, body],
                        check=False, timeout=10,
@@ -318,11 +338,23 @@ def main():
 
     runtime = {"session": read_session(), "failures": 0, "notified_kind": None,
                "stale_since": None, "state": "ok", "working": None,
-               "last_good": {"count": 0, "total_rub": 0, "orders": []}}
+               "last_good": {"count": 0, "total_rub": 0, "orders": []},
+               "refresh": False}
     if not runtime["session"] and not args.json:
         log("no session: put the X-DV-Session id in %s (chmod 600)" % config.SESSION_FILE)
 
+    # the bar sends SIGUSR1 on left click: the app can go online seconds after
+    # the last idle poll, and a 300 s sleep would leave the bar lying until then
+    def on_refresh(_sig, _frame):
+        runtime["refresh"] = True
+    signal.signal(signal.SIGUSR1, on_refresh)
+    if not args.once and not args.line:
+        save_pid(os.getpid())
+
     while True:
+        if runtime["refresh"]:
+            log("manual refresh (SIGUSR1)")
+            runtime["refresh"] = False
         now = datetime.fromisoformat(args.now) if args.now else feed.now_moscow()
         started = time.time()
         doc = tick(args, runtime, now)
@@ -337,7 +369,7 @@ def main():
         delay = (config.POLL_ERROR_S if doc["failure_kind"]
                  else config.POLL_IDLE_S if not doc["working"]
                  else config.POLL_WORKING_S)
-        time.sleep(max(1, delay - (time.time() - started)))
+        wait_for_next_poll(runtime, max(1, delay - (time.time() - started)))
 
 
 if __name__ == "__main__":
