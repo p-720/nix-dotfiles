@@ -17,6 +17,7 @@ const DEFAULTS = {
 	humanHoldMs: 180_000,
 	priorityTtlMs: 900_000,
 	leaseTtlMs: 30_000,
+	parkedLeaseMs: 300_000,
 };
 
 function readConfig(): typeof DEFAULTS {
@@ -44,6 +45,8 @@ const GRACE_MS = num("PI_SLOT_GRACE_MS", cfg.familyIdleGraceMs);
 const TTL_MS = num("PI_SLOT_TTL_MS", cfg.leaseTtlMs);
 const HOLD_MS = num("PI_SLOT_HOLD_MS", cfg.humanHoldMs);
 const MAX_HOLD_MS = num("PI_SLOT_MAX_HOLD_MS", 6 * 3_600_000);
+const PARKED_MS = num("PI_SLOT_PARKED_MS", cfg.parkedLeaseMs);
+const PARK_NAG_MS = num("PI_SLOT_PARK_NAG_MS", 60_000);
 const PRIORITY_MS = num("PI_SLOT_PRIORITY_MS", cfg.priorityTtlMs);
 const IDLE_EXIT_MS = num("PI_SLOT_IDLE_EXIT_MS", 30_000);
 const SWEEP_MS = num("PI_SLOT_SWEEP_MS", 2_000);
@@ -80,6 +83,9 @@ interface Lease {
 	clientId: string;
 	family: string;
 	at: number;
+	/** When the holder reported that a tool is running; null while it is waiting on the model. */
+	parkedAt: number | null;
+	parkLogged: boolean;
 }
 
 interface QueueItem {
