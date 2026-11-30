@@ -9,6 +9,15 @@ export interface QueueInfo {
 	ahead: number;
 	holders: number;
 	max: number;
+	holderLabel: string | null;
+	holderMs: number;
+	holderParkedMs: number;
+}
+
+export interface LeaseRevoked {
+	reqId: string;
+	reason: string;
+	parkedMs: number;
 }
 
 export type AcquireResult =
@@ -24,7 +33,7 @@ export type SlotState = {
 		url: string;
 		max: number;
 		ownerFamily: string | null;
-		holders: { clientId: string; family: string; label: string; heldMs: number }[];
+		holders: { clientId: string; family: string; label: string; heldMs: number; parkedMs: number }[];
 		queue: { clientId: string; family: string; label: string; waitingMs: number }[];
 	}[];
 	clients: {
@@ -97,6 +106,7 @@ export class SlotClient {
 	private readonly clientId = randomUUID();
 	private readonly label: string;
 	onQueue: ((reqId: string, info: QueueInfo) => void) | null = null;
+	onLeaseRevoked: ((event: LeaseRevoked) => void) | null = null;
 
 	constructor(label: string) {
 		this.label = label;
@@ -192,6 +202,17 @@ export class SlotClient {
 				ahead: typeof message.ahead === "number" ? message.ahead : 0,
 				holders: typeof message.holders === "number" ? message.holders : 1,
 				max: typeof message.max === "number" ? message.max : 1,
+				holderLabel: typeof message.holderLabel === "string" ? message.holderLabel : null,
+				holderMs: typeof message.holderMs === "number" ? message.holderMs : 0,
+				holderParkedMs: typeof message.holderParkedMs === "number" ? message.holderParkedMs : 0,
+			});
+			return;
+		}
+		if (message.t === "lease_revoked" && reqId && this.onLeaseRevoked !== null) {
+			this.onLeaseRevoked({
+				reqId,
+				reason: typeof message.reason === "string" ? message.reason : "expired",
+				parkedMs: typeof message.parkedMs === "number" ? message.parkedMs : 0,
 			});
 		}
 	}
@@ -260,6 +281,15 @@ export class SlotClient {
 
 	release(reqId: string): void {
 		this.write({ t: "release", reqId });
+	}
+
+	/** A tool is running: the lease keeps the slot but can be taken back after `parkedLeaseMs`. */
+	park(reqId: string): void {
+		this.write({ t: "park", reqId });
+	}
+
+	unpark(reqId: string): void {
+		this.write({ t: "unpark", reqId });
 	}
 
 	link(childThreadId: string): void {

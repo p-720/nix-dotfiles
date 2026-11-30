@@ -8,5 +8,6 @@
 	"turnEndGraceMs": 60000,
 	"priorityTtlMs": 900000,
 	"notifyAfterMs": 180000,
-	"leaseTtlMs": 30000
+	"leaseTtlMs": 30000,
+	"parkedLeaseMs": 300000
 }

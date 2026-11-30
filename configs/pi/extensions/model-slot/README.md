@@ -27,10 +27,11 @@ Nothing in T3 Code is changed. This is a pi extension plus a broker daemon.
 | `humanHoldMs` | 180000 | how long a slot stays reserved while a thread waits for a human. |
 | `notifyAfterMs` | 180000 | wait this long queued before telling the user. |
 | `leaseTtlMs` | 30000 | drop a client that stops heartbeating and give its slot back. |
+| `parkedLeaseMs` | 300000 | how long a holder parked in a tool keeps the slot before the broker takes it back. |
 
 Environment overrides, mostly for testing: `PI_SLOT_SOCKET`, `PI_SLOT_CONFIG`, `PI_SLOT_MAX`,
-`PI_SLOT_GRACE_MS`, `PI_SLOT_TTL_MS`, `PI_SLOT_HOLD_MS`, `PI_SLOT_CHILD_CLAIM_MS`,
-`PI_SLOT_IDLE_EXIT_MS`, `PI_SLOT_SWEEP_MS`, `PI_SLOT_DAEMON`.
+`PI_SLOT_GRACE_MS`, `PI_SLOT_TTL_MS`, `PI_SLOT_HOLD_MS`, `PI_SLOT_PARKED_MS`, `PI_SLOT_PARK_NAG_MS`,
+`PI_SLOT_CHILD_CLAIM_MS`, `PI_SLOT_IDLE_EXIT_MS`, `PI_SLOT_SWEEP_MS`, `PI_SLOT_DAEMON`.
 
 `~/.pi/agent/models.json` is not read here: the gate matches the model's own base URL, so a model you
 do not want gated just needs a different `baseUrl`.
@@ -45,6 +46,11 @@ do not want gated just needs a different `baseUrl`.
   thread id when it announces one, or - when it announces nothing - by being the process that shows up
   right after the delegation started.
 - A thread waiting on a human keeps the slot for `humanHoldMs`.
+- A holder blocked in a tool keeps the slot too - the turn is still live and will ask the model
+  again - but a tool is not model work, so it can hang. Once such a holder has been parked for
+  `parkedLeaseMs` the broker takes the slot back, tells that pi (`lease_revoked`), and the queue
+  runs. The parked thread re-queues on its next request. The heartbeat TTL cannot catch this case:
+  the client is alive and heartbeating the whole time.
 - A delegation whose child never shows up stops reserving after `PI_SLOT_CHILD_CLAIM_MS`, so a lost
   child cannot idle the GPU.
 

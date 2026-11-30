@@ -263,14 +263,26 @@ function rebalance(ep: Endpoint): void {
 		ep.queue = ep.queue.filter((item) => item.reqId !== best.reqId);
 		const client = clients.get(best.clientId);
 		if (client === undefined) continue;
-		ep.holders.set(best.reqId, { reqId: best.reqId, clientId: best.clientId, family: best.family, at: now });
+		ep.holders.set(best.reqId, {
+			reqId: best.reqId,
+			clientId: best.clientId,
+			family: best.family,
+			at: now,
+			parkedAt: null,
+			parkLogged: false,
+		});
 		client.queued.delete(best.reqId);
+		client.leases.add(best.reqId);
 		client.idle = false;
 		ep.sticky = { family: best.family, at: now };
 		send(client, { t: "granted", reqId: best.reqId, waitedMs: now - best.at });
 		logEvent(`grant ${best.clientId} ${best.reqId} family=${best.family} queued=${ep.queue.length}`);
 	}
 	const currentOwnerFamily = currentOwner(ep, now);
+	const busy = ep.holders.values().next().value as Lease | undefined;
+	const busyLabel = busy === undefined ? null : (clients.get(busy.clientId)?.label ?? null);
+	const busyMs = busy === undefined ? 0 : now - busy.at;
+	const busyParkedMs = busy === undefined || busy.parkedAt === null ? 0 : now - busy.parkedAt;
 	for (const item of ep.queue) {
 		const client = clients.get(item.clientId);
 		if (client === undefined) continue;
@@ -279,7 +291,16 @@ function rebalance(ep: Endpoint): void {
 		).length;
 		if (ahead === item.lastAhead && item.lastAhead !== -1) continue;
 		item.lastAhead = ahead;
-		send(client, { t: "queued", reqId: item.reqId, ahead, holders: ep.holders.size, max: ep.max });
+		send(client, {
+			t: "queued",
+			reqId: item.reqId,
+			ahead,
+			holders: ep.holders.size,
+			max: ep.max,
+			holderLabel: busyLabel,
+			holderMs: busyMs,
+			holderParkedMs: busyParkedMs,
+		});
 	}
 	scheduleStateWrite();
 }
@@ -368,6 +389,28 @@ function dropClient(client: Client): void {
 	scheduleStateWrite();
 }
 
+/**
+ * Take the slot off a holder that is parked in a tool. The client is still alive and heartbeating,
+ * so nothing else would ever free the lease: a hung command would idle the endpoint and hold every
+ * other family in the queue behind it.
+ */
+function revokeLease(ep: Endpoint, lease: Lease, now: number): void {
+	if (!ep.holders.has(lease.reqId)) return;
+	ep.holders.delete(lease.reqId);
+	ep.sticky = { family: lease.family, at: now };
+	const holder = clients.get(lease.clientId);
+	holder?.leases.delete(lease.reqId);
+	const parkedMs = lease.parkedAt === null ? 0 : now - lease.parkedAt;
+	logEvent(
+		`revoke ${lease.clientId} ${lease.reqId} parked=${Math.round(parkedMs / 1000)}s held=${Math.round((now - lease.at) / 1000)}s`,
+	);
+	if (holder !== undefined) {
+		send(holder, { t: "lease_revoked", reqId: lease.reqId, reason: "parked", parkedMs });
+		markIdleIfEmpty(holder);
+	}
+	scheduleStateWrite();
+}
+
 function snapshot(): Json {
 	const now = Date.now();
 	return {
@@ -385,6 +428,7 @@ function snapshot(): Json {
 					family: lease.family,
 					label: clients.get(lease.clientId)?.label ?? "?",
 					heldMs: now - lease.at,
+					parkedMs: lease.parkedAt === null ? 0 : now - lease.parkedAt,
 				})),
 				queue: [...ep.queue]
 					.sort((a, b) => compare(ep, a, b, owner, now))
@@ -482,6 +526,28 @@ function handleMessage(client: Client, message: Json): void {
 			}
 			markIdleIfEmpty(client);
 			if (touched) rebalanceAll();
+			return;
+		}
+		case "park":
+		case "unpark": {
+			// The holder is blocked in a tool, not on the model: the lease keeps the slot, but it now
+			// has a deadline, so a command that never returns cannot pin the endpoint forever.
+			const reqId = str("reqId");
+			for (const ep of endpoints.values()) {
+				const lease = ep.holders.get(reqId);
+				if (lease === undefined || lease.clientId !== client.id) continue;
+				if (message.t === "park") {
+					if (lease.parkedAt !== null) return;
+					lease.parkedAt = now;
+					lease.parkLogged = false;
+					scheduleStateWrite();
+					return;
+				}
+				lease.parkedAt = null;
+				lease.parkLogged = false;
+				scheduleStateWrite();
+				return;
+			}
 			return;
 		}
 		case "cancel": {
@@ -676,6 +742,22 @@ function serve(): void {
 				continue;
 			}
 			if (now - client.lastSeen > TTL_MS) dropClient(client);
+		}
+		for (const ep of endpoints.values()) {
+			for (const lease of [...ep.holders.values()]) {
+				if (lease.parkedAt === null) continue;
+				const parkedFor = now - lease.parkedAt;
+				if (parkedFor > PARKED_MS) {
+					revokeLease(ep, lease, now);
+					continue;
+				}
+				if (!lease.parkLogged && parkedFor > PARK_NAG_MS) {
+					lease.parkLogged = true;
+					logEvent(
+						`park-hold ${lease.clientId} ${lease.reqId} a tool has held the slot ${Math.round(parkedFor / 1000)}s`,
+					);
+				}
+			}
 		}
 		rebalanceAll();
 		if (clients.size === 0) scheduleIdleExit();

@@ -52,6 +52,16 @@ in {
       '';
     };
 
+    engineTimeoutSeconds = mkOption {
+      type = types.ints.positive;
+      default = 600;
+      description = ''
+        Idle window on the engine connection. A turn may take as long as it needs as long as bytes
+        keep coming; this only fires when the engine goes silent. Without it a request the engine
+        never answers hangs forever and the client holds the model-slot lease with it.
+      '';
+    };
+
     user = mkOption {
       type = types.nullOr types.str;
       default = null;
@@ -70,6 +80,7 @@ in {
         STRATA_PROXY_BIND = cfg.bind;
         STRATA_PROXY_PORT = toString cfg.port;
         STRATA_MAX_BODY_MIB = toString cfg.maxBodyMiB;
+        STRATA_ENGINE_TIMEOUT = toString cfg.engineTimeoutSeconds;
         STRATA_DATA_DIR = "/home/${user}/.strata/data";
       };
 

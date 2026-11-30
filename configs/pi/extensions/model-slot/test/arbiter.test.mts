@@ -292,8 +292,48 @@ test("a wedged holder is reclaimed by the lease TTL", async (t) => {
 	next.close();
 });
 
-test("a queued request waits behind its own process's running request", async (t) => {
-	const socket = await startBroker(t);
+test("a lease parked in a hung tool is taken back after its window", async (t) => {
+	const socket = await startBroker(t, { PI_SLOT_PARKED_MS: "400" });
+	const busy = await TestClient.connect(socket, "busy");
+	const next = await TestClient.connect(socket, "next");
+
+	busy.send({ t: "acquire", reqId: "t1", endpoint: ENDPOINT });
+	await busy.granted("t1");
+	busy.send({ t: "park", reqId: "t1" });
+	next.send({ t: "acquire", reqId: "n1", endpoint: ENDPOINT });
+	assert.ok(await next.quiet("n1"), "the slot changed hands while the tool was still inside its window");
+
+	await next.granted("n1", 3_000);
+	await busy.expect((m) => m.t === "lease_revoked" && m.reqId === "t1", 3_000);
+
+	next.send({ t: "release", reqId: "n1" });
+	busy.send({ t: "acquire", reqId: "t2", endpoint: ENDPOINT });
+	await busy.granted("t2", 3_000);
+	busy.close();
+	next.close();
+});
+
+test("a tool that returns inside the window keeps the lease", async (t) => {
+	const socket = await startBroker(t, { PI_SLOT_PARKED_MS: "1500" });
+	const busy = await TestClient.connect(socket, "busy");
+	const next = await TestClient.connect(socket, "next");
+
+	busy.send({ t: "acquire", reqId: "t1", endpoint: ENDPOINT });
+	await busy.granted("t1");
+	busy.send({ t: "park", reqId: "t1" });
+	await sleep(300);
+	busy.send({ t: "unpark", reqId: "t1" });
+	next.send({ t: "acquire", reqId: "n1", endpoint: ENDPOINT });
+	assert.ok(await next.quiet("n1", 600), "an unparked holder lost the slot it still holds");
+	assert.ok(!busy.messages.some((m) => m.t === "lease_revoked"), "an unparked lease was revoked");
+
+	busy.send({ t: "release", reqId: "t1" });
+	await next.granted("n1", 3_000);
+	busy.close();
+	next.close();
+});
+
+test("a queued request waits behind its own process's running request", async (t) => {	const socket = await startBroker(t);
 	const solo = await TestClient.connect(socket, "solo");
 	const other = await TestClient.connect(socket, "other");
 	solo.send({ t: "acquire", reqId: "outer", endpoint: ENDPOINT });

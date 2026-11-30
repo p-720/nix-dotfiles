@@ -27,6 +27,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 BIND = os.environ.get("STRATA_PROXY_BIND", "127.0.0.1")
 PORT = int(os.environ.get("STRATA_PROXY_PORT", "18600"))
 MAX_BODY = int(os.environ.get("STRATA_MAX_BODY_MIB", "512")) << 20
+# The engine legitimately thinks for minutes on a long prompt, so this is an idle window, not a
+# deadline for the turn. Without it a request the engine never answers sits on an open socket
+# forever: the client keeps its slot and every other thread queues behind nothing.
+ENGINE_TIMEOUT = float(os.environ.get("STRATA_ENGINE_TIMEOUT", "600"))
 DATA = os.path.expanduser(os.environ.get("STRATA_DATA_DIR", "~/.strata/data"))
 INSTANCE_GLOB = os.path.join(DATA, "native-instances", "*.json")
 STATE_FILE = os.path.join(DATA, "state.json")
@@ -100,7 +104,8 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(503, {"error": {"type": "server_error", "message": str(e)}})
             return
 
-        conn = http.client.HTTPConnection(host, port, timeout=None)
+        conn = http.client.HTTPConnection(host, port, timeout=ENGINE_TIMEOUT)
+        headers_sent = False
         try:
             headers = {k: v for k, v in self.headers.items()
                        if k.lower() not in ("host", "content-length", "connection", "authorization")}
@@ -123,6 +128,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_header("Connection", "close")
                 self.close_connection = True
             self.end_headers()
+            headers_sent = True
             # HTTP/1.0 upstream: up.length is the whole body or None for a stream. Flush per chunk
             # either way, or a streamed answer sits in this buffer and the client sees nothing.
             if up.length is not None and up.length >= 0:
@@ -144,10 +150,17 @@ class Handler(BaseHTTPRequestHandler):
         except (BrokenPipeError, ConnectionResetError):
             pass                        # the client hung up mid-turn; the engine cancels on its own
         except Exception as e:
-            try:
-                self.reply(502, {"error": {"type": "server_error", "message": f"proxy to {host}:{port}: {e}"}})
-            except Exception:
-                pass
+            if headers_sent:
+                # A status line already went out: a second reply would land in the body. Close
+                # instead, so the client sees a truncated turn and retries it.
+                self.close_connection = True
+            else:
+                status = 504 if isinstance(e, TimeoutError) else 502
+                try:
+                    self.reply(status, {"error": {"type": "server_error",
+                                                   "message": f"proxy to {host}:{port}: {e}"}})
+                except Exception:
+                    pass
         finally:
             conn.close()
 

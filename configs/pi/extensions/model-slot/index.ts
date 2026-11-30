@@ -9,7 +9,7 @@ import path from "node:path";
 import { Type } from "typebox";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 
-import { SlotClient, type AcquireResult, type SlotState, normalizeUrl } from "./client.ts";
+import { SlotClient, type AcquireResult, type QueueInfo, type SlotState, normalizeUrl } from "./client.ts";
 
 interface SlotConfig {
 	endpoints: (string | { url: string; maxConcurrent?: number })[];
@@ -22,6 +22,7 @@ interface SlotConfig {
 	priorityTtlMs: number;
 	notifyAfterMs: number;
 	leaseTtlMs: number;
+	parkedLeaseMs: number;
 }
 
 const DEFAULTS: SlotConfig = {
@@ -35,6 +36,7 @@ const DEFAULTS: SlotConfig = {
 	priorityTtlMs: 900_000,
 	notifyAfterMs: 180_000,
 	leaseTtlMs: 30_000,
+	parkedLeaseMs: 300_000,
 };
 
 function moduleDir(): string | null {
@@ -99,6 +101,17 @@ function secondsOf(ms: number): string {
 	return ms < 1000 ? "0s" : `${Math.round(ms / 1000)}s`;
 }
 
+function describeQueue(info: QueueInfo): string {
+	const parts = [`${info.holders}/${info.max} in use`];
+	if (info.ahead > 0) parts.push(`${info.ahead} ahead`);
+	if (info.holderLabel !== null) {
+		const who = info.holderLabel.split(" · ")[0] ?? info.holderLabel;
+		const parked = info.holderParkedMs > 0 ? `, in a tool ${secondsOf(info.holderParkedMs)}` : "";
+		parts.push(`holder ${who} ${secondsOf(info.holderMs)}${parked}`);
+	}
+	return parts.join(", ");
+}
+
 function resultText(result: unknown): string {
 	if (result === null || typeof result !== "object") return "";
 	const record = result as Record<string, unknown>;
@@ -137,6 +150,8 @@ export default function (pi: ExtensionAPI) {
 	let client: SlotClient | null = null;
 	let lease: string | null = null;
 	let leaseEndpoint: string | null = null;
+	let parkedLease: string | null = null;
+	let toolsRunning = 0;
 	let humanHold = false;
 	let toolRegistered = false;
 	let selfReported = false;
@@ -146,12 +161,21 @@ export default function (pi: ExtensionAPI) {
 	let gaveUpConnecting = false;
 	// Edge-triggered so a broker that stays down says it once instead of once per request.
 	let brokerLostNotice = false;
-	const waiting = new Map<string, { startedAt: number; timer: NodeJS.Timeout | null; notifiedAt: number | null }>();
+	type Waiting = {
+		startedAt: number;
+		timer: NodeJS.Timeout | null;
+		notifiedAt: number | null;
+		info: QueueInfo | null;
+	};
+	const waiting = new Map<string, Waiting>();
 
 	const releaseLease = (): void => {
 		if (lease !== null && client !== null) client.release(lease);
 		lease = null;
 		leaseEndpoint = null;
+		// Any tool parking was on this lease; a new one parks from scratch.
+		parkedLease = null;
+		toolsRunning = 0;
 	};
 
 	// `force` skips the retry backoff: a socket that died mid-wait is proof the broker is gone, so
@@ -169,20 +193,33 @@ export default function (pi: ExtensionAPI) {
 		candidate.onQueue = (reqId, info) => {
 			const entry = waiting.get(reqId);
 			if (entry === undefined) return;
-			const state = `${info.holders}/${info.max} in use${info.ahead > 0 ? `, ${info.ahead} ahead` : ""}`;
+			entry.info = info;
+			const state = describeQueue(info);
 			if (entry.notifiedAt === null) {
 				// Queuing is invisible in T3 until you say so, and a silent wait reads as a hang.
 				entry.notifiedAt = Date.now();
 				ctx.ui.notify(`model slot: waiting (${state})`, "info");
 			}
 			if (entry.timer === null) {
-				const timer = setTimeout(() => {
-					entry.timer = null;
-					ctx.ui.notify(`model slot busy: waiting ${secondsOf(Date.now() - entry.startedAt)} (${state})`, "info");
+				// Keep saying it: one notice at 3 minutes looks like nothing happened when the turn
+				// then sits in the queue for hours behind a holder stuck in a tool.
+				const timer = setInterval(() => {
+					const live = waiting.get(reqId);
+					if (live === undefined) return;
+					const now = live.info === null ? state : describeQueue(live.info);
+					ctx.ui.notify(`model slot busy: waiting ${secondsOf(Date.now() - live.startedAt)} (${now})`, "info");
 				}, cfg.notifyAfterMs);
 				timer.unref?.();
 				entry.timer = timer;
 			}
+		};
+		candidate.onLeaseRevoked = (event) => {
+			if (lease === null || lease !== event.reqId) return;
+			releaseLease();
+			ctx.ui.notify(
+				`model slot: gave up the slot after ${secondsOf(event.parkedMs)} in a tool - the next request re-queues behind whoever is running`,
+				"warning",
+			);
 		};
 		const connected = await candidate.connect();
 		if (!connected) {
@@ -251,7 +288,7 @@ export default function (pi: ExtensionAPI) {
 
 	pi.on("session_shutdown", () => {
 		for (const entry of waiting.values()) {
-			if (entry.timer !== null) clearTimeout(entry.timer);
+			if (entry.timer !== null) clearInterval(entry.timer);
 		}
 		waiting.clear();
 		releaseLease();
@@ -262,12 +299,17 @@ export default function (pi: ExtensionAPI) {
 	// Wait for a slot, saying so once per wait. Never rejects: `unavailable` is the dead-socket case.
 	const acquireQueued = async (active: SlotClient, endpoint: string, signal: AbortSignal | undefined): Promise<AcquireResult> => {
 		const reqId = `req-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-		const entry = { startedAt: Date.now(), timer: null as NodeJS.Timeout | null, notifiedAt: null as number | null };
+		const entry = {
+			startedAt: Date.now(),
+			timer: null as NodeJS.Timeout | null,
+			notifiedAt: null as number | null,
+			info: null as QueueInfo | null,
+		};
 		waiting.set(reqId, entry);
 		try {
 			return await active.acquire(endpoint, signal, reqId);
 		} finally {
-			if (entry.timer !== null) clearTimeout(entry.timer);
+			if (entry.timer !== null) clearInterval(entry.timer);
 			waiting.delete(reqId);
 		}
 	};
@@ -362,13 +404,32 @@ export default function (pi: ExtensionAPI) {
 	// id as `parentThreadId`, which is how a process announces itself.
 	pi.on("tool_execution_start", (event) => {
 		if (client === null) return;
-		if (!/(delegate_task|t3_thread_launch|create_threads|run_scheduled_task_now)$/.test(event.toolName)) return;
+		// ask_human's hold reserves the slot for askHoldMs while the human thinks; parking it would
+		// revoke the slot mid-question, sooner than the window the user was promised.
+		if (event.toolName === "ask_human") return;
+		if (!/(delegate_task|t3_thread_launch|create_threads|run_scheduled_task_now)$/.test(event.toolName)) {
+			// The turn keeps its lease across tools, so a `docker compose` or build step holds the
+			// endpoint while nothing runs on it. Park it: still ours, but now revocable if it hangs.
+			toolsRunning += 1;
+			if (toolsRunning === 1 && lease !== null) {
+				client.park(lease);
+				parkedLease = lease;
+			}
+			return;
+		}
 		releaseLease();
 		client.reserve();
 	});
 
 	pi.on("tool_execution_end", (event) => {
 		if (client === null) return;
+		if (parkedLease !== null) {
+			toolsRunning = Math.max(0, toolsRunning - 1);
+			if (toolsRunning === 0) {
+				client.unpark(parkedLease);
+				parkedLease = null;
+			}
+		}
 		const text = resultText(event.result);
 		if (text.length === 0) return;
 		for (const match of text.matchAll(/"childThreadId"\s*:\s*"([^"]+)"/g)) client.link(match[1]);
@@ -469,7 +530,8 @@ function formatState(state: SlotState): string {
 	for (const endpoint of state.endpoints) {
 		lines.push(`${endpoint.url}  max ${endpoint.max}  owner ${endpoint.ownerFamily ?? "none"}`);
 		for (const holder of endpoint.holders) {
-			lines.push(`  running ${holder.label} (${holder.clientId}) ${secondsOf(holder.heldMs)}`);
+			const parked = holder.parkedMs > 0 ? `, in a tool ${secondsOf(holder.parkedMs)}` : "";
+			lines.push(`  running ${holder.label} (${holder.clientId}) ${secondsOf(holder.heldMs)}${parked}`);
 		}
 		for (const item of endpoint.queue) {
 			lines.push(`  queued  ${item.label} (${item.clientId}) ${secondsOf(item.waitingMs)}`);

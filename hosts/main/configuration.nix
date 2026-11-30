@@ -238,14 +238,6 @@ ACTION=="add|change", KERNEL=="event[0-9]*", SUBSYSTEM=="input", ATTRS{name}=="T
      # deviceSection = ''
      #     Option          "TearFree" "true"
     # '';
-    services.earlyoom = {
-      freeMemThreshold = 2;
-      freeSwapThreshold = 2;
-
-      freeMemKillThreshold = 1; 
-
-    };
-
     exportConfiguration = true;
     # replaced by xmonad (modules.xmonad below)
     windowManager.i3.enable = false;
@@ -277,6 +269,14 @@ ACTION=="add|change", KERNEL=="event[0-9]*", SUBSYSTEM=="input", ATTRS{name}=="T
     # ];
 
     # windowManager.qtile.enable = true;
+  };
+
+  # earlyoom thresholds for this host; common.nix turns the service itself on
+  services.earlyoom = {
+    freeMemThreshold = 2;
+    freeSwapThreshold = 2;
+
+    freeMemKillThreshold = 1;
   };
 
   # Enable CUPS to print documents.
