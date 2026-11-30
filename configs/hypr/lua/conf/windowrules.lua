@@ -2,6 +2,19 @@
 -- Suppress maximize events for all windows
 hl.window_rule({ match = { class = ".*" }, suppress_event = "maximize" })
 
+-- Dostavista hover preview (a GTK popup taffybar places above the bar). Plain
+-- regex, not Lua pattern escaping: '%-' would demand a literal '%' in the title
+-- and the tooltip stays a tiled window. The move mirrors dvPlaceTip: just above
+-- the 30 px bar, centred on the monitor. Wayland toplevels cannot position
+-- themselves, so the client's own Gtk.windowMove is a no-op here.
+hl.window_rule({
+  match = { title = "^dostavista-preview$" },
+  float = true,
+  no_focus = true,
+  border_size = 0,
+  move = "((monitor_w-window_w)/2) ((monitor_h-window_h)-36)",
+})
+
 -- KDenlive min size
 hl.window_rule({ match = { class = "org.kde.kdenlive", float = true }, min_size = { 800, 600 } })
 

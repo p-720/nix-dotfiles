@@ -274,7 +274,10 @@ def tick(args, runtime, now):
     working = state == "ok"
     orders = (raw.get("available_objects") or {}).get("orders") or []
     entries = [feed.entry(o, now) for o in orders if feed.eligible(o, now)]
-    entries.sort(key=lambda e: e["money"], reverse=True)  # money is what walking time is traded for
+    # same ranking as the bar (feed.near_key): both ends close to home first,
+    # then money. Stable sort, distance last, so money stays the tie-break.
+    entries.sort(key=lambda e: e["money"], reverse=True)
+    entries.sort(key=lambda e: feed.both_ends_key(e["pickup_m"], e["drop_m"]))
     summary = {"count": len(entries),
                "total_rub": sum(e["money"] for e in entries),
                "more": max(0, len(entries) - config.TOP_N)}

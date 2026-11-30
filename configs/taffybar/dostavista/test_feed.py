@@ -110,7 +110,20 @@ class Text(unittest.TestCase):
 
 
 class Summary(unittest.TestCase):
-    def test_sorted_by_money_and_truncated(self):
+    def test_both_ends_close_outranks_price(self):
+        # The widget exists to find walks near home, so a nearby pair at a low price
+        # must beat a far pair at a high price - and "far" means either end, not
+        # just the pickup.
+        near = mk(order_id=1, lat=55.6865, lon=37.5431,
+                  second=(55.6880, 37.5460))
+        near["list_currency"] = "150.00"
+        far = mk(order_id=2, lat=55.6858, lon=37.5431,
+                 second=(55.6980, 37.5430))
+        far["list_currency"] = "500.00"
+        s = feed.summarize([far, near], NOW)
+        self.assertEqual([o["order_id"] for o in s["orders"]], [1, 2])
+
+    def test_money_breaks_ties_when_both_ends_tie(self):
         n = config.TOP_N + 2
         orders = [mk(order_id=i) for i in range(n)]
         for i, o in enumerate(orders):

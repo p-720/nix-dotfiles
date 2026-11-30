@@ -28,7 +28,7 @@ import Data.IORef (IORef, modifyIORef', newIORef, readIORef, writeIORef)
 import Data.List (dropWhileEnd, find, isPrefixOf, stripPrefix)
 import Data.Maybe (fromMaybe, listToMaybe)
 import Data.Time.Clock.POSIX (getPOSIXTime)
-import Data.Word (Word8)
+import Data.Word (Word32, Word8)
 import qualified Data.Map.Strict as M
 import GHC.IO.Encoding (setLocaleEncoding)
 import GHC.Int (Int32)
@@ -1788,6 +1788,13 @@ smoothStep dx dy
 sawDiscreteScroll :: IORef Bool
 sawDiscreteScroll = unsafePerformIO (newIORef False)
 
+-- Set while the pointer is over the dostavista module. The bar toplevel carries
+-- a workspace-scroll handler for every other module; it must step aside here or
+-- one wheel notch scrolls both the tooltip and Hyprland's workspaces.
+{-# NOINLINE dvWheelOwner #-}
+dvWheelOwner :: IORef Bool
+dvWheelOwner = unsafePerformIO (newIORef False)
+
 scrollStep :: GdkScroll.EventScroll -> IO (Maybe Bool)
 scrollStep event = do
   direction <- GdkScroll.getEventScrollDirection event
@@ -1835,13 +1842,17 @@ addWorkspaceScroll widget = do
   Gtk.widgetAddEvents widget [Gdk.EventMaskScrollMask]
   void $
     Gtk.onWidgetScrollEvent widget $ \event -> do
-      step <- scrollStep event
-      direction <- GdkScroll.getEventScrollDirection event
-      dy <- GdkScroll.getEventScrollDeltaY event
-      liftIO $ barLog ("scroll dir=" ++ show direction ++ " dy=" ++ show dy ++ " -> " ++ show step)
-      case step of
-        Just previous -> switchWorkspace previous
-        Nothing -> pure False
+      overDv <- liftIO $ readIORef dvWheelOwner
+      if overDv
+        then pure True
+        else do
+          step <- scrollStep event
+          direction <- GdkScroll.getEventScrollDirection event
+          dy <- GdkScroll.getEventScrollDeltaY event
+          liftIO $ barLog ("scroll dir=" ++ show direction ++ " dy=" ++ show dy ++ " -> " ++ show step)
+          case step of
+            Just previous -> switchWorkspace previous
+            Nothing -> pure False
   where
     switchWorkspace previous =
       catchAny
@@ -1887,6 +1898,9 @@ dvRefresh pidPath = do
 
 dvMaxSlots :: Int
 dvMaxSlots = 24
+
+dvTipPad :: Word32
+dvTipPad = 12
 
 data DVOrder = DVOrder
   { dvoLines :: ![T.Text]
@@ -1972,24 +1986,89 @@ dvSetLine label box d = do
 dvErrorDoc :: T.Text -> DVDoc
 dvErrorDoc detail = DVDoc "error" False (T.pack "\x25C8 \x26A0") detail False False 0 []
 
--- The tooltip grid is built once and refilled on every hover/scroll: query-tooltip
--- re-fires whenever the pointer re-enters, and a fresh box per query leaks its
--- children into GTK's single tooltip window. Columns expand up to the monitor's
--- width and rows cap to the monitor's height so a 5+ order burst never clips off
--- the top of the screen; scrolling on the bar widget pages through the rest.
+-- The tooltip is built once and refilled on hover: query-tooltip re-fires
+-- whenever the pointer re-enters, and a fresh box per query leaks its children
+-- into GTK's single tooltip window. Every order goes into one grid inside a
+-- ScrolledWindow capped to the monitor's height; wheel events over the bar move
+-- that window's adjustment directly, so the content slides under the cursor
+-- instead of the tooltip hiding and re-opening for each page.
 
 data DVTooltip = DVTooltip
-  { dvTipBox :: Gtk.Box
+  { dvTipWindow :: Gtk.Window
+  , dvTipBox :: Gtk.Box
+  , dvTipScroll :: Gtk.ScrolledWindow
   , dvTipGrid :: Gtk.Grid
   , dvTipCards :: [(Gtk.Box, [Gtk.Label], Gtk.Image)]
   , dvTipFooter :: Gtk.Label
   , dvTipGridState :: IORef (Int, Int)
+  , dvTipWayland :: Bool
   }
+
+-- The hover popup's own styling. Mirrors tooltip.background in taffybar.css so
+-- the hover preview and the bar's other tooltips look like one thing.
+popupCss :: String
+popupCss = unlines
+  [ "/* The panel lives on the content box, with CSS padding rather than a container"
+  , "   border: a border width sits outside the widget's background, so that inset"
+  , "   is transparent desk rather than padding. The window paints nothing, or a"
+  , "   themed Gtk.Window frame shows as a light border around the panel. */"
+  , "window.dostavista-preview-host {"
+  , "  background: transparent;"
+  , "  border: none;"
+  , "  box-shadow: none;"
+  , "}"
+  , ".dostavista-preview {"
+  , "  background-color: rgba(20, 20, 20, 0.88);"
+  , "  border-radius: 8px;"
+  , "}"
+  , ".dostavista-preview label {"
+  , "  color: #ffffff;"
+  , "}"
+  ]
 
 dvBuildTooltip :: IO DVTooltip
 dvBuildTooltip = do
+  -- A real popup window, not GTK's built-in tooltip: GTK hides its tooltip on
+  -- every GDK_SCROLL, which is what made wheel scrolling blink. Ours stays open
+  -- and only the ScrolledWindow's adjustment moves.
+  -- On Wayland a window with a transient parent becomes an xdg_popup, and
+  -- Hyprland then ignores window rules for it and constrains it to a fraction of
+  -- the width its cards need - measured live as 150px-wide maps out of a 440px
+  -- card, i.e. every map squashed. A toplevel is configured at its requested
+  -- size and the compositor rule (configs/hypr/lua/conf/windowrules.lua) floats
+  -- it, unfocusable and borderless. X11 keeps the popup type: there it is
+  -- override-redirect, and a toplevel would get tiled by dwm.
+  mbBackend <- lookupEnv "GDK_BACKEND"
+  mbWayland <- lookupEnv "WAYLAND_DISPLAY"
+  let wayland = case mbBackend of
+        Just b -> b == "wayland"
+        Nothing -> maybe False (const True) mbWayland
+  win <- Gtk.windowNew (if wayland then Gtk.WindowTypeToplevel else Gtk.WindowTypePopup)
+  Gtk.windowSetDecorated win False
+  -- A bare Gtk.Window paints no background of its own: the CSS only styles
+  -- tooltip.background and .module.dostavista, so the tooltip showed the desktop
+  -- through the gaps between cards. Loaded here rather than in taffybar.css so a
+  -- recompile of the bar is enough to pick it up.
+  pop <- Gtk.cssProviderNew
+  Gtk.cssProviderLoadFromData pop (BC.pack popupCss)
+  Just scr <- Gdk.screenGetDefault
+  Gtk.styleContextAddProviderForScreen scr pop 100
+  Gtk.windowSetTitle win "dostavista-preview"
+  Gtk.windowSetRole win "dostavista-preview"
+  Gtk.windowSetSkipTaskbarHint win True
+  Gtk.windowSetAcceptFocus win False
+  Gtk.windowSetPosition win Gtk.WindowPositionNone
+  Gtk.windowSetTypeHint win Gdk.WindowTypeHintTooltip
+  -- so popupCss can take the window's own background away; without a class the
+  -- selector would have to be plain `window`, which hits every window in the app
+  _ <- widgetSetClassGI win "dostavista-preview-host"
   outer <- Gtk.boxNew Gtk.OrientationVertical 8
+  -- dvTipPad is CSS padding (see popupCss); dvFillTooltip adds 2x it to the width
+  -- request, so the padding can never squeeze the cards
+  Gtk.containerSetBorderWidth outer 0
   _ <- widgetSetClassGI outer "dostavista-preview"
+  scroll <- Gtk.scrolledWindowNew (Nothing :: Maybe Gtk.Adjustment) (Nothing :: Maybe Gtk.Adjustment)
+  Gtk.scrolledWindowSetPolicy scroll Gtk.PolicyTypeNever Gtk.PolicyTypeAutomatic
   grid <- Gtk.gridNew
   Gtk.gridSetRowSpacing grid 8
   Gtk.gridSetColumnSpacing grid 8
@@ -1999,16 +2078,33 @@ dvBuildTooltip = do
   -- deliberately not wrapped: the cards already set the tooltip's width, and a
   -- wrapped footer breaks amounts mid-number ("\x0442\x043e\x043f 1 / 354 \x20bd")
   Gtk.widgetSetHalign footer Gtk.AlignStart
-  Gtk.boxPackStart outer grid False False 0
-  Gtk.boxPackStart outer footer False False 0
+  Gtk.containerAdd scroll grid
+  -- Padding as margins on an inner box, not CSS padding and not a container
+  -- border: both of those left the content flush against the panel edge here.
+  -- Miles better to measure it: panel bbox vs first map 12px apart.
+  inner <- Gtk.boxNew Gtk.OrientationVertical 8
+  Gtk.widgetSetMarginStart inner (fromIntegral dvTipPad)
+  Gtk.widgetSetMarginEnd inner (fromIntegral dvTipPad)
+  Gtk.widgetSetMarginTop inner (fromIntegral dvTipPad)
+  Gtk.widgetSetMarginBottom inner (fromIntegral dvTipPad)
+  Gtk.boxPackStart inner scroll False False 0
+  Gtk.boxPackStart inner footer False False 0
+  Gtk.boxPackStart outer inner False False 0
+  Gtk.containerAdd win outer
   Gtk.widgetShowAll outer
   gridState <- newIORef (0, 0)
-  pure $ DVTooltip outer grid cards footer gridState
+  pure $ DVTooltip win outer scroll grid cards footer gridState wayland
   where
     dvCard = do
       card <- Gtk.boxNew Gtk.OrientationHorizontal 8
       img <- Gtk.imageNew
       texts <- Gtk.boxNew Gtk.OrientationVertical 2
+      -- Fixed, not char-counted: dvGridBounds sizes columns as imgW + 2 + 8 + 260,
+      -- and maxWidthChars only caps a label's *natural* width, so with wrapping on
+      -- the box collapsed to ~100px and every card came out 550px wide while the
+      -- grid still assumed 710. The result was three squeezed columns of clipped
+      -- text. A size request is the only thing that matches the arithmetic.
+      Gtk.widgetSetSizeRequest texts 260 (-1)
       labels <- replicateM 3 (Gtk.labelNew Nothing)
       forM_ labels $ \l -> do
         -- wrap on with a hard char cap: without it the longest order line sets
@@ -2039,7 +2135,14 @@ dvMonitorSize widget _ = do
     Just (_, _, w, h) | w > 0 && h > 0 -> (w, h)
     _ -> (1920, 1080)
 
-dvGridBounds :: (Int, Int) -> (Int, Int) -> (Int, Int)
+data DVLayout = DVLayout
+  { dvCols :: !Int
+  , dvRows :: !Int
+  , dvCardH :: !Int
+  , dvViewportH :: !Int
+  }
+
+dvGridBounds :: (Int, Int) -> (Int, Int) -> DVLayout
 dvGridBounds (monW, monH) (imgW, imgH) =
   let -- card = map (imgW + 2px border) + 8px gap + ~260px wrapped text (28ch)
       cardW = imgW + 2 + 8 + 260
@@ -2050,12 +2153,22 @@ dvGridBounds (monW, monH) (imgW, imgH) =
       availH = max 340 (monH - 180)
       maxCols = max 1 ((availW + 8) `div` (cardW + 8))
       maxRows = max 1 ((availH + 8) `div` (cardH + 8))
-   in (maxCols, min dvMaxSlots (maxCols * maxRows))
+      viewportH = min availH (maxRows * (cardH + 8) - 8)
+   in DVLayout maxCols maxRows cardH viewportH
 
-dvMaxOffset :: Int -> Int -> Int -> Int
-dvMaxOffset total cols pageSize
-  | total <= pageSize || cols <= 0 = 0
-  | otherwise = ((total - pageSize + cols - 1) `div` cols) * cols
+-- The scrolled window is the one that actually moves; these two just read and
+-- set its adjustment, so a wheel event never has to hide/re-open the tooltip.
+dvScrollValue :: Gtk.ScrolledWindow -> IO Double
+dvScrollValue scroll = do
+  adj <- Gtk.scrolledWindowGetVadjustment scroll
+  Gtk.adjustmentGetValue adj
+
+dvSetScrollValue :: Gtk.ScrolledWindow -> Double -> IO ()
+dvSetScrollValue scroll v = do
+  adj <- Gtk.scrolledWindowGetVadjustment scroll
+  upper <- Gtk.adjustmentGetUpper adj
+  page <- Gtk.adjustmentGetPageSize adj
+  Gtk.adjustmentSetValue adj (max 0 (min (max 0 (upper - page)) v))
 
 dvSampleImageSize :: [DVOrder] -> IO (Int, Int)
 dvSampleImageSize orders =
@@ -2071,17 +2184,59 @@ dvSampleImageSize orders =
         )
         (\_ -> pure (440, 308))
 
-dvFillTooltip :: (Int, Int) -> Int -> Maybe DVDoc -> DVTooltip -> IO (Int, Int, Int)
-dvFillTooltip monSize offset mdoc tip = do
-  let orders = maybe [] dvOrders mdoc
-      total = length orders
-  imgSize <- dvSampleImageSize orders
-  let (maxCols, pageSize) = dvGridBounds monSize imgSize
-      maxOff = dvMaxOffset total maxCols pageSize
-      offset' = max 0 (min offset maxOff)
-      slice = take pageSize (drop offset' orders)
-      shownCount = length slice
-      cols = if shownCount == 0 then 1 else min maxCols shownCount
+-- A re-query after a wheel event is unavoidable (GTK hides its tooltip on
+-- GDK_SCROLL), so remember what was filled and skip the expensive pixbuf reload
+-- when only the scroll position changed.
+dvDocKey :: (Int, Int) -> Maybe DVDoc -> ((Int, Int), Maybe (T.Text, T.Text, Int, [Maybe T.Text]))
+dvDocKey monSize doc = (monSize, fmap (\d -> (dvLine d, dvDetail d, length (dvOrders d), map dvoPng (dvOrders d))) doc)
+
+-- Recomputed on every wheel event, so the footer follows the content instead of
+-- naming a page that was decided at hover time.
+dvSetFooter :: Maybe DVDoc -> DVLayout -> Int -> Double -> DVTooltip -> IO ()
+dvSetFooter mdoc layout total v tip = do
+  let detail = maybe T.empty dvDetail mdoc
+      moreUnloaded = maybe 0 dvMore mdoc
+      rowH = fromIntegral (dvCardH layout + 8) :: Double
+      first = max 1 (floor (v / rowH) + 1)
+      lastRow = min total (first + dvRows layout - 1)
+      scrollNote
+        | total > dvCols layout * dvRows layout =
+            let extra :: String
+                extra = if moreUnloaded > 0 then printf ", +\x0435\x0449\x0451 %d" moreUnloaded else ""
+             in T.pack (printf "\x043f\x043e\x043a\x0430\x0437\x0430\x043d\x044b %d\x2013%d \x0438\x0437 %d%s (\x043f\x0440\x043e\x043a\x0440\x0443\x0442\x043a\x0430)" first lastRow total extra)
+        | moreUnloaded > 0 =
+            T.pack (printf "\x2026 \x0438 \x0435\x0449\x0451 %d" moreUnloaded)
+        | otherwise = T.empty
+      note = T.intercalate "\n" (filter (not . T.null) [detail, scrollNote])
+  Gtk.labelSetText (dvTipFooter tip) note
+  Gtk.widgetSetVisible (dvTipFooter tip) (not (T.null note))
+
+dvFillTooltip :: (Int, Int) -> Maybe DVDoc -> DVTooltip -> IO DVLayout
+dvFillTooltip monSize mdoc tip = do
+  let shown = take dvMaxSlots (maybe [] dvOrders mdoc)
+      total = length shown
+  imgSize <- dvSampleImageSize shown
+  let layout = dvGridBounds monSize imgSize
+      cols = dvCols layout
+      shownCount = total
+
+  -- GTK sizes a tooltip window to its child's *minimum* requisition, and a
+  -- ScrolledWindow's minimum is tiny. Force the viewport height explicitly or
+  -- the tooltip arrives as a thin strip with only the tops of the maps visible.
+  Gtk.scrolledWindowSetMaxContentHeight (dvTipScroll tip) (fromIntegral (dvViewportH layout))
+  Gtk.widgetSetSizeRequest (dvTipScroll tip) (-1) (fromIntegral (dvViewportH layout))
+  -- A definite *width* as well: the cards' natural width is what the compositor
+  -- should configure the window to, and one that configures less makes GtkImage
+  -- scale every map to a sliver (seen live at 150px out of 440px). An explicit
+  -- request on the outer box turns that from an implicit natural size into a
+  -- floor the window cannot be talked below.
+  let cardW = fst imgSize + 8 + 260
+      perRow = max 1 (min cols shownCount)
+  Gtk.widgetSetSizeRequest (dvTipBox tip)
+    (fromIntegral (perRow * cardW + (perRow - 1) * 8 + 2 * fromIntegral dvTipPad)) (-1)
+
+  -- a hover re-query must not snap back to the top of the list
+  saved <- dvScrollValue (dvTipScroll tip)
 
   prevLayout <- readIORef (dvTipGridState tip)
   when (prevLayout /= (cols, shownCount)) $ do
@@ -2095,7 +2250,7 @@ dvFillTooltip monSize offset mdoc tip = do
     writeIORef (dvTipGridState tip) (cols, shownCount)
   Gtk.widgetSetVisible (dvTipGrid tip) (shownCount > 0)
 
-  forM_ (zip [0 ..] slice) $ \(i, order) -> do
+  forM_ (zip [0 ..] shown) $ \(i, order) -> do
     let (card, labels, image) = dvTipCards tip !! i
     Gtk.widgetSetVisible card True
     let texts = take 3 (dvoLines order) ++ replicate (max 0 (3 - length (dvoLines order))) T.empty
@@ -2105,22 +2260,49 @@ dvFillTooltip monSize offset mdoc tip = do
       Just p -> getPixbufFromFilePath (T.unpack p)
     Gtk.imageSetFromPixbuf image mpix
 
-  let detail = maybe T.empty dvDetail mdoc
-      moreUnloaded = maybe 0 dvMore mdoc
-      scrollNote
-        | total > shownCount =
-            let lo = offset' + 1
-                hi = offset' + shownCount
-                extra :: String
-                extra = if moreUnloaded > 0 then printf ", +\x0435\x0449\x0451 %d" moreUnloaded else ""
-             in T.pack (printf "\x043f\x043e\x043a\x0430\x0437\x0430\x043d\x044b %d\x2013%d \x0438\x0437 %d%s (\x043f\x0440\x043e\x043a\x0440\x0443\x0442\x043a\x0430)" lo hi total extra)
-        | moreUnloaded > 0 =
-            T.pack (printf "\x2026 \x0438 \x0435\x0449\x0451 %d" moreUnloaded)
-        | otherwise = T.empty
-      note = T.intercalate "\n" (filter (not . T.null) [detail, scrollNote])
-  Gtk.labelSetText (dvTipFooter tip) note
-  Gtk.widgetSetVisible (dvTipFooter tip) (not (T.null note))
-  pure (maxCols, pageSize, offset')
+  dvSetScrollValue (dvTipScroll tip) saved
+  v <- dvScrollValue (dvTipScroll tip)
+  dvSetFooter mdoc layout total v tip
+  pure layout
+
+-- Pixel deltas for the tooltip's ScrolledWindow. A discrete notch is a fixed
+-- small step; a smooth/trackpad event carries its own delta, which is what makes
+-- the list move continuously rather than jumping a page. Hyprland sends both for
+-- one notch, so each is kept small enough that the pair is one gentle nudge.
+dvWheelPx :: Double
+dvWheelPx = 48
+
+dvSmoothGain :: Double
+dvSmoothGain = 24
+
+dvScrollDelta :: GdkScroll.EventScroll -> IO (Maybe Double)
+dvScrollDelta event = do
+  dir <- GdkScroll.getEventScrollDirection event
+  dx <- GdkScroll.getEventScrollDeltaX event
+  dy <- GdkScroll.getEventScrollDeltaY event
+  case dir of
+    Gdk.ScrollDirectionSmooth
+      | abs dy > abs dx && abs dy > 0 ->
+          pure (Just (max (-120) (min 120 (dy * dvSmoothGain))))
+    Gdk.ScrollDirectionUp -> pure (Just (negate dvWheelPx))
+    Gdk.ScrollDirectionLeft -> pure (Just (negate dvWheelPx))
+    Gdk.ScrollDirectionDown -> pure (Just dvWheelPx)
+    Gdk.ScrollDirectionRight -> pure (Just dvWheelPx)
+    _ -> pure Nothing
+
+-- Put the popup just above the bar block that owns it. Realize first so the
+-- window has its requested height before it is placed (otherwise it flashes at
+-- 0,0 for a frame).
+dvPlaceTip :: Gtk.IsWidget w => w -> Gtk.Window -> IO ()
+dvPlaceTip anchor win = do
+  Gtk.widgetRealize win
+  mw <- Gtk.widgetGetWindow anchor
+  case mw of
+    Nothing -> pure ()
+    Just w -> do
+      (x, y) <- Gdk.windowGetRootCoords w 0 0
+      (_, h) <- Gtk.windowGetSize win
+      Gtk.windowMove win (fromIntegral x) (fromIntegral (y - h - 6))
 
 dostavistaWidget :: TaffyIO Gtk.Widget
 dostavistaWidget = do
@@ -2129,8 +2311,8 @@ dostavistaWidget = do
       initBounds = dvGridBounds (fromMaybe (1920, 1080) fallbackMon) (440, 308)
   label <- liftIO $ Gtk.labelNew Nothing
   lab <- liftIO $ Gtk.toWidget label
-  -- deliberately no moduleWrap / addWorkspaceScroll: wheel scroll pages the
-  -- tooltip options instead of switching workspaces
+  -- deliberately no moduleWrap / addWorkspaceScroll: wheel scrolls the tooltip's
+  -- contents instead of switching workspaces
   box <- liftIO Gtk.eventBoxNew
   _ <- widgetSetClassGI box "module"
   _ <- widgetSetClassGI box "dostavista"
@@ -2141,54 +2323,101 @@ dostavistaWidget = do
     -- start hidden: the first read decides, and an empty square on a fresh bar
     -- looks like a widget that is broken rather than one with nothing to say
     Gtk.widgetSetVisible box False
-    Gtk.widgetSetHasTooltip box True
-    Gtk.widgetAddEvents box [Gdk.EventMaskScrollMask]
+    -- without the enter/leave masks these handlers never fire and the bar's
+    -- global workspace-scroll handler keeps stealing the wheel
+    Gtk.widgetAddEvents box [Gdk.EventMaskScrollMask, Gdk.EventMaskEnterNotifyMask, Gdk.EventMaskLeaveNotifyMask]
   docRef <- liftIO $ newIORef (Nothing :: Maybe DVDoc)
   tipRef <- liftIO $ newIORef (Nothing :: Maybe DVTooltip)
-  offsetRef <- liftIO $ newIORef (0 :: Int)
   layoutRef <- liftIO $ newIORef initBounds
+  fillKeyRef <- liftIO $ newIORef (Nothing :: Maybe ((Int, Int), Maybe (T.Text, T.Text, Int, [Maybe T.Text])))
   path <- liftIO dvStateFile
   pidPath <- liftIO dvPidFile
-  _ <- liftIO $
-    Gtk.onWidgetButtonPressEvent box $ \event -> do
+  let applyScroll tip delta = do
+        v <- dvScrollValue (dvTipScroll tip)
+        dvSetScrollValue (dvTipScroll tip) (v + delta)
+        doc <- readIORef docRef
+        layout <- readIORef layoutRef
+        let total = min dvMaxSlots (maybe 0 (length . dvOrders) doc)
+        v' <- dvScrollValue (dvTipScroll tip)
+        dvSetFooter doc layout total v' tip
+
+      showTip = do
+        doc <- readIORef docRef
+        monSize <- dvMonitorSize box fallbackMon
+        cached <- readIORef tipRef
+        built <- case cached of
+          Just t -> pure t
+          Nothing -> do
+            t <- dvBuildTooltip
+            writeIORef tipRef (Just t)
+            -- a wheel over the popup itself must not reach the bar either
+            void $ Gtk.onWidgetScrollEvent (dvTipWindow t) $ \event -> do
+              mdelta <- dvScrollDelta event
+              case mdelta of
+                Nothing -> pure True
+                Just delta -> applyScroll t delta >> pure True
+            pure t
+        let key = dvDocKey monSize doc
+        prevKey <- readIORef fillKeyRef
+        when (prevKey /= Just key) $ do
+          layout <- dvFillTooltip monSize doc built
+          writeIORef layoutRef layout
+          writeIORef fillKeyRef (Just key)
+        -- transient-for makes X11/compositors treat it as the bar's popup rather
+        -- than a fresh tiled window; on Wayland it is what turned the tooltip
+        -- into an xdg_popup, so it is skipped there.
+        topWidget <- Gtk.widgetGetToplevel box
+        unless (dvTipWayland built) $
+          catchAny
+            ( do
+                tw <- unsafeCastTo Gtk.Window topWidget
+                Gtk.windowSetTransientFor (dvTipWindow built) (Just tw)
+            )
+            (\_ -> pure ())
+        dvPlaceTip box (dvTipWindow built)
+        Gtk.widgetShow (dvTipWindow built)
+
+      hideTip = do
+        cached <- readIORef tipRef
+        forM_ cached (Gtk.widgetHide . dvTipWindow)
+
+  liftIO $ do
+    -- Hiding on every leave-event flickers: whatever briefly takes the pointer
+    -- (the window the tooltip just mapped, under Wayland, sits at the cursor) makes
+    -- the bar see a leave and hide, the pointer is then back over the widget, and
+    -- the pair repeats. Delay the hide and let a re-enter cancel it.
+    hideGen <- newIORef (0 :: Int)
+    let hideSoon = do
+          gen <- readIORef hideGen
+          writeIORef hideGen (gen + 1)
+          void $ forkIO $ do
+            threadDelay 120000
+            now <- readIORef hideGen
+            when (now == gen + 1) $ postGUIASync hideTip
+        showNow = do
+          gen <- readIORef hideGen
+          writeIORef hideGen (gen + 1)
+          showTip
+    void $ Gtk.onWidgetButtonPressEvent box $ \event -> do
       button <- GdkButton.getEventButtonButton event
       when (button == 1) $ dvRefresh pidPath
       pure True
-  _ <- liftIO $
-    Gtk.onWidgetScrollEvent box $ \event -> do
-      step <- scrollStep event
-      case step of
+    void $ Gtk.onWidgetEnterNotifyEvent box $ \_ -> do
+      writeIORef dvWheelOwner True
+      showNow
+      pure False
+    void $ Gtk.onWidgetLeaveNotifyEvent box $ \_ -> do
+      writeIORef dvWheelOwner False
+      hideSoon
+      pure False
+    void $ Gtk.onWidgetScrollEvent box $ \event -> do
+      mdelta <- dvScrollDelta event
+      case mdelta of
         Nothing -> pure True
-        Just up -> do
-          doc <- readIORef docRef
-          (cols, pageSize) <- readIORef layoutRef
-          let total = maybe 0 (length . dvOrders) doc
-              maxOff = dvMaxOffset total cols pageSize
-              delta = if up then (-cols) else cols
-          modifyIORef' offsetRef (\off -> max 0 (min maxOff (off + delta)))
-          -- GTK hides the active tooltip after GDK_SCROLL is handled, so
-          -- re-trigger on the next idle tick to redraw it with the new page
-          postGUIASync $ do
-            maybeDisplay <- Gdk.displayGetDefault
-            maybe (pure ()) Gtk.tooltipTriggerTooltipQuery maybeDisplay
+        Just delta -> do
+          cached <- readIORef tipRef
+          forM_ cached (`applyScroll` delta)
           pure True
-  _ <- liftIO $
-    Gtk.onWidgetQueryTooltip box $ \_ _ _ tip -> do
-      doc <- readIORef docRef
-      off <- readIORef offsetRef
-      monSize <- dvMonitorSize box fallbackMon
-      cached <- readIORef tipRef
-      built <- case cached of
-        Just t -> pure t
-        Nothing -> do
-          t <- dvBuildTooltip
-          writeIORef tipRef (Just t)
-          pure t
-      (cols, pageSize, off') <- dvFillTooltip monSize off doc built
-      writeIORef layoutRef (cols, pageSize)
-      writeIORef offsetRef off'
-      Gtk.tooltipSetCustom tip (Just (dvTipBox built))
-      pure True
   _ <- liftIO . forkIO $ forever $
     catchAny
       ( do

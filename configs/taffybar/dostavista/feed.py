@@ -41,6 +41,24 @@ def dist_home_m(p):
     return hav(config.HOME_LAT, config.HOME_LON, lat, lon)
 
 
+def both_ends_key(pickup_m, drop_m):
+    """Ranking for "both ends close to home": the further of the two points.
+
+    max, not sum and not the pickup alone: an order is at home only when neither
+    end is far, so a 100 m pickup with a 1.4 km dropoff must not outrank a 300 m
+    and 350 m pair. An order missing a point has no pair to judge and sorts last.
+    """
+    ds = [d for d in (pickup_m, drop_m) if d is not None]
+    return max(ds) if ds else float("inf")
+
+
+def near_key(order):
+    pts = points(order)
+    if len(pts) < 2:
+        return float("inf")
+    return both_ends_key(dist_home_m(pts[0]), dist_home_m(pts[-1]))
+
+
 def money(order):
     try:
         return float(order.get("list_currency") or 0)
@@ -151,7 +169,11 @@ def entry(order, now):
 
 def summarize(orders, now):
     sel = [o for o in orders if eligible(o, now)]
-    sel.sort(key=money, reverse=True)  # money is the thing walking time is traded for
+    # Both ends close to home first, price breaking ties. Distance is applied last
+    # because the sort is stable, so the money pass underneath it survives as the
+    # tie-break instead of being thrown away.
+    sel.sort(key=money, reverse=True)
+    sel.sort(key=near_key)
     shown = [entry(o, now) for o in sel[:config.TOP_N]]
     return {
         "count": len(sel),
