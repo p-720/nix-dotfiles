@@ -93,7 +93,7 @@
   '';
   services.displayManager = {
     enable = true;
-    defaultSession = "none+dwm";
+    defaultSession = "hyprland";
 
     sddm.enable = true;
     sddm.package = pkgs.kdePackages.sddm;
@@ -135,7 +135,7 @@
     #   user = config.user;
     # };
   };
-  modules.hypr.enable = false;
+  modules.hypr.enable = true;
   modules.dwm.enable = true;
 
   security.sudo = {

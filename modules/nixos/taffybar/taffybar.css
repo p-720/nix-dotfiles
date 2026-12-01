@@ -129,8 +129,11 @@ window.secondary {
 	box-shadow: none;
 }
 
+/* padding belongs on the box that carries the workspace state class (below),
+   or the plate ends up inset inside a padded box and every button is 20 px
+   wider than it looks */
 .workspace-button .contents {
-	padding: 3px 10px;
+	padding: 0;
 	margin: 0;
 	background-color: transparent;
 	border: none;
@@ -144,7 +147,22 @@ window.secondary {
 	font-weight: normal;
 }
 
-.active .contents {
+/* The workspace state class sits on a box inside .workspace-button. Measured on
+   the :2 rig, the old `.active .contents` and this `box.active` paint the exact
+   same 101x30 region, so the plate is unchanged: this is the same plate spelled
+   by node name (`.contents` is a name any module could reuse) and padded on the
+   box that actually paints. All five states are listed because that union spells
+   "the state box" without a child combinator. */
+.workspace-button box.active,
+.workspace-button box.visible,
+.workspace-button box.hidden,
+.workspace-button box.empty,
+.workspace-button box.urgent {
+	padding: 3px 10px;
+	border-radius: 2px;
+}
+
+.workspace-button box.active {
 	background-color: #51afef;
 }
 
@@ -152,7 +170,7 @@ window.secondary {
 	color: #2a2e38;
 }
 
-.urgent .contents {
+.workspace-button box.urgent {
 	background-color: #7bc275;
 }
 
@@ -160,11 +178,11 @@ window.secondary {
 	color: #2a2e38;
 }
 
-.visible .contents {
+.workspace-button box.visible {
 	background-color: transparent;
 }
 
-.workspace-button:hover .contents {
+.workspace-button:hover box {
 	background-color: #5cefff;
 }
 
@@ -178,6 +196,9 @@ window.secondary {
 	box-shadow: none;
 }
 
+/* No dimming and no underline here: the workspace plate already says which
+   button is focused, and an inset bar on top of it just reads as a stray
+   underscore. */
 .window-icon-container.active,
 .window-icon-container.urgent {
 	background-color: transparent;
@@ -261,4 +282,49 @@ menuitem:hover,
 menuitem:hover label,
 .taffy-window menuitem:hover label {
 	color: #2a2e38;
+}
+
+/* Dostavista: courier orders whose every point is near home. The poller decides
+   what each state means; this only paints it. Red is reserved for "blocked from
+   earning", so a working courier with nothing near home never shouts. New-order
+   highlight is a light block with dark text, the way the idle inhibitor marks
+   itself active, because that one flash is the only thing meant to pull eyes. */
+
+.module.dostavista label {
+	color: #ffffff;
+}
+
+.module.dostavista.dostavista--idle label {
+	opacity: 0.5;
+}
+
+.module.dostavista.dostavista--stale label {
+	color: #e5c07b;
+}
+
+.module.dostavista.dostavista--error label {
+	color: #e06c75;
+}
+
+.module.dostavista.dostavista--highlight {
+	background-color: #7bc275;
+}
+
+.module.dostavista.dostavista--highlight label {
+	color: #2d3436;
+	font-weight: bold;
+}
+
+/* Hover preview: up to 5 order cards, two per row, map on the left of each.
+   The theme gives every tooltip label 10px of padding, which would blow a
+   3-line card to 90px tall. */
+
+tooltip .dostavista-preview label {
+	padding: 0 2px;
+	color: #ffffff;
+}
+
+tooltip .dostavista-preview image {
+	background-color: rgba(255, 255, 255, 0.04);
+	border: 1px solid rgba(166, 227, 161, 0.2);
 }

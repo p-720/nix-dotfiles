@@ -25,6 +25,7 @@ let
       ./patches/classcache.diff
       # last: its context lines only exist after anybar rewrites bh/updategeom
       ./patches/permonitorstart.diff
+      ./patches/movedrag.diff
     ];
   };
 in {
@@ -57,7 +58,6 @@ in {
           --timer 180 '${pkgs.xorg.xset}/bin/xset dpms force off' '${pkgs.xorg.xset}/bin/xset dpms force on'; sleep 2; done) &
         # same explicit layout switch i3 used; fcitx5 can otherwise leave it stale
         ${pkgs.xorg.setxkbmap}/bin/setxkbmap us,ru -option 'grp:alt_shift_toggle'
-        ${pkgs.dunst}/bin/dunst &
         ${pkgs.gammastep}/bin/gammastep -c /home/andrew/.config/gammastep.conf &
         # output names differ between nvidia and modesetting; find them by mode
         left=""
@@ -91,12 +91,13 @@ in {
         # session (it also ships a taffybar of its own)
         # barEnv is spliced as bare assignments: without a UTF-8 locale the
         # emoji the bar draws come out empty.
-        (while xset q >/dev/null 2>&1; do PATH=${config.modules.taffybar.ghcEnv}/bin:$PATH ${config.modules.taffybar.barEnv} ${pkgs.taffybar}/bin/taffybar; sleep 2; done) &
+        # GDK_BACKEND pinned: a stray WAYLAND_DISPLAY (imported earlier by hyprland,
+        # then lingering in the user manager) must never send the bar off X11
+        (while xset q >/dev/null 2>&1; do PATH=${config.modules.taffybar.ghcEnv}/bin:$PATH ${config.modules.taffybar.barEnv} GDK_BACKEND=x11 ${pkgs.taffybar}/bin/taffybar; sleep 2; done) &
       '';
     };
 
     environment.systemPackages = with pkgs; [
-      dunst
       feh
       gammastep
       i3lock

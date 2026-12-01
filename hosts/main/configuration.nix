@@ -208,6 +208,14 @@ ACTION=="add|change", KERNEL=="event[0-9]*", SUBSYSTEM=="input", ATTRS{name}=="T
     };
   };
 
+  # was nested inside services.xserver below, which 26.05 no longer accepts
+  # (services.xserver.services is gone) and which made the whole host fail to eval
+  services.earlyoom = {
+    freeMemThreshold = 2;
+    freeSwapThreshold = 2;
+    freeMemKillThreshold = 1;
+  };
+
   services.xserver = {
     enable = true;
     # NVIDIA DDX is required for reliable secondary-CRTC scanout;
@@ -580,6 +588,8 @@ ACTION=="add|change", KERNEL=="event[0-9]*", SUBSYSTEM=="input", ATTRS{name}=="T
 
   # environment.sessionVariables.NAUTILUS_EXTENSION_DIR = "${config.system.path}/lib/nautilus/extensions-4";
   modules.taffybar.enable = true;
+  modules.taffybar.waylandBar.enable = true;
+  modules.dostavista.enable = true;
   environment.systemPackages = with pkgs; [
     # omnisharp-roslyn
     # roslyn-ls

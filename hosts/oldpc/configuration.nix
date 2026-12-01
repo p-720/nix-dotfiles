@@ -7,6 +7,9 @@
   ];
   modules.flakes.enable = true;
   modules.taffybar.enable = true;
+  modules.taffybar.waylandBar.enable = true;
+  # the bar widget only paints state.json; this is the poller that writes it
+  modules.dostavista.enable = true;
   # Defaults kept from main, and they still hold here: 500 W PSU, so this box runs at 20-65%
   # of its capacity, which is where an 80+ unit really does sit near 90% efficiency.  If the
   # wall figure ever looks too good against a meter, psuEfficiencyPercent = 85 is the dial.
@@ -44,7 +47,7 @@
   # TODO just use self.user 
   user = self.user;
 
-  boot.tmpOnTmpfs = false;
+  boot.tmp.useTmpfs = false;
   boot.tmp.cleanOnBoot = true;
 
   # TODO boot.loader.grub.device = "/dev/sda";
@@ -199,6 +202,7 @@ services.earlyoom = {
     cron = {
       enable = true;
       systemCronJobs = [
+        "00 21 * * * root /etc/nixos/shutdown.sh"
         # "00 20 * * * andrew fish -c 'sync_repos'"
       ];
     };
@@ -279,6 +283,7 @@ services.earlyoom = {
       pkgs.onlyoffice-desktopeditors
       claude-code
       stremio-linux-shell
+      my.nuvio
       anki-bin
       tldr
       # (pkgs.wrapOBS.override {
@@ -349,6 +354,9 @@ services.earlyoom = {
     ];
   services.openssh.enable = true;
   services.openssh.startWhenNeeded = false;
+  modules.mihomo = {
+    configFile = pkgs.lib.mkForce "/home/${config.user}/Dropbox/mihomo/config_oldpc.yaml";
+  };
 
   networking.firewall.enable = false;
   system.stateVersion = "25.11"; # Did you read the comment?
