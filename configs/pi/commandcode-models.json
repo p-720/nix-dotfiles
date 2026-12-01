@@ -538,10 +538,10 @@
       "maxTokens": 65536
     },
     {
-      "id": "stepfun/Step-5-Preview",
-      "name": "Step 5 Preview (CC)",
-      "api": "openai-responses",
-      "reasoning": true,
+      "id": "stepfun/Step-5",
+      "name": "Step 5 (CC)",
+      "api": "openai-completions",
+      "reasoning": false,
       "contextWindow": 1000000,
       "maxTokens": 65536
     },
