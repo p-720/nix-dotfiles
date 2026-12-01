@@ -23,11 +23,12 @@ import Data.Default (def)
 import Data.Foldable (toList)
 import Data.GI.Base (unsafeCastTo)
 import Data.IORef (IORef, modifyIORef', newIORef, readIORef, writeIORef)
-import Data.List (dropWhileEnd, isPrefixOf, stripPrefix)
+import Data.List (dropWhileEnd, isPrefixOf, nub, stripPrefix, tails)
 import Data.Maybe (fromMaybe)
 import Data.Time.Clock.POSIX (getPOSIXTime)
 import Data.Word (Word8)
 import qualified Data.Map.Strict as M
+import qualified Data.Set as S
 import GHC.IO.Encoding (setLocaleEncoding)
 import GHC.Int (Int32)
 import Numeric (readHex)
@@ -64,10 +65,11 @@ import System.Taffybar.Information.EWMHDesktopInfo (getWorkspaceNames, switchOne
 import System.Taffybar.Information.Memory (MemoryInfo (..), parseMeminfo)
 import System.Taffybar.Information.X11DesktopInfo (DisplayName (..))
 import System.Taffybar.SimpleConfig
-import System.Taffybar.Util (getPixbufFromFilePath, postGUIASync)
+import System.Taffybar.Util (getPixbufFromFilePath, postGUIASync, (<|||>))
 import System.Taffybar.Widget
 import System.Taffybar.Information.Workspaces.Model (WindowInfo(..), WorkspaceInfo(..), WorkspaceIdentity(..))
-import System.Taffybar.Widget.Workspaces (WindowIconPixbufGetter, defaultGetWindowIconPixbuf, scaledWindowIconPixbufGetter)
+import System.Taffybar.Widget.Workspaces (WindowIconPixbufGetter, scaledWindowIconPixbufGetter, unscaledDefaultGetWindowIconPixbuf)
+import System.Taffybar.WindowIcon (getCachedWindowIconFromClasses, getCachedWindowIconFromDesktopEntryByClasses)
 import System.Taffybar.Widget.Audio (audioNewWith, defaultAudioWidgetConfig)
 import System.Taffybar.Widget.Generic.ChannelWidget (channelWidgetNew)
 import System.Taffybar.Widget.Generic.PollingLabel (pollingLabelNew)
@@ -178,18 +180,143 @@ isBrowserWindow win = any browserClass (windowClassHints win)
       let h = T.toLower hint
       in "firefox" `T.isInfixOf` h || "navigator" `T.isInfixOf` h
 
-faviconWindowIcon :: WindowIconPixbufGetter
-faviconWindowIcon = scaledWindowIconPixbufGetter unscaled
+-- | Icon names worth looking up for one window class hint, best guess first.
+--
+-- BEGIN ICON CANDIDATES -- pure; test-icon-candidates.sh extracts this block.
+iconNameCandidates :: T.Text -> [T.Text]
+iconNameCandidates raw = filter worthwhile (nub ordered)
+  where
+    hint = T.strip raw
+    ordered =
+      [hint, T.toLower hint]
+        ++ concatMap forms [T.split (== '.') hint, T.split (== '-') hint]
+    -- try the id with its noise components gone (firefox-default -> firefox,
+    -- com.slack.Slack -> slack) and the untouched one, so the spellings an
+    -- icon really carries survive the cleaning (com.stremio.service ->
+    -- stremio.service, stremio-service)
+    forms chunks = suffixNames cleaned ++ suffixNames chunks
+      where
+        cleaned = dropWhile vendor (filter (not . noiseWord) chunks)
+        suffixNames cs = [name | suffix <- nonEmptyTails cs, name <- joinings suffix]
+    nonEmptyTails = filter (not . null) . tails
+    vendor name =
+      T.toLower name
+        `elem` [ "com",
+                 "org",
+                 "net",
+                 "io",
+                 "in",
+                 "me",
+                 "dev"
+               ]
+    noiseWord name =
+      T.toLower name
+        `elem` [ "",
+                 "app",
+                 "application",
+                 "apps",
+                 "bin",
+                 "browser",
+                 "client",
+                 "default",
+                 "desktop",
+                 "gtk",
+                 "qt",
+                 "service",
+                 "services",
+                 "ui",
+                 "web"
+               ]
+    joinings suffix = [f (T.intercalate sep suffix) | sep <- [".", "-"], f <- [id, T.toLower]]
+    -- a bare noise word is shared by unrelated apps, so it must never be
+    -- looked up: any com.anything.service could steal the icon "service" gives
+    worthwhile name = T.length name >= 3 && not (noiseWord name)
+-- END ICON CANDIDATES
+
+-- On Wayland there is no _NET_WM_ICON to fall back on: taffybar's own EWMH
+-- getter returns Nothing for HyprlandWindowIdentity, so an icon has to come
+-- from a desktop entry or the icon theme. Both are indexed by exact string and
+-- keyed on the app_id Hyprland reports, and the two rarely agree: Stremio
+-- reports "stremio-service", its desktop file is com.stremio.service.desktop
+-- and its icon is com.stremio.service, so every exact lookup misses and the
+-- slot renders empty. iconNameCandidates walks the id apart -- drop vendor and
+-- generic components, swap . for - -- and the getter below re-runs the same two
+-- indexed lookups on the pieces. The same misses exist on X11 for apps whose
+-- WM_CLASS disagrees with their desktop file, but _NET_WM_ICON usually covers
+-- for them there.
+iconCandidatesFor :: WindowInfo -> [T.Text]
+iconCandidatesFor = nub . concatMap iconNameCandidates . windowClassHints
+
+classVariantIcon :: WindowIconPixbufGetter
+classVariantIcon size win = tryNext (iconCandidatesFor win)
+  where
+    tryNext [] = pure Nothing
+    tryNext (name : rest) = do
+      -- the desktop entry first: its Icon key is the app's own answer, while a
+      -- theme hit on a name assembled from the id is inference
+      fromEntry <- getCachedWindowIconFromDesktopEntryByClasses size (T.unpack name)
+      case fromEntry of
+        Just pix -> pure (Just pix)
+        Nothing ->
+          getCachedWindowIconFromClasses size (T.unpack name)
+            >>= maybe (tryNext rest) (pure . Just)
+
+-- Last resort for ids no index carries (an empty app_id, or an app that only
+-- identifies itself in its title): (needle, icon) matched case-insensitively
+-- against the class hints and the title, first hit wins. The icon is an icon
+-- theme name or an absolute file path; nixpkgs usually names the icon after
+-- the desktop file, so /run/current-system/sw/share/icons/hicolor/*/apps is
+-- where to look. `hyprctl -j clients` shows what a window reports and
+-- logUnresolvedIcon below prints what the bar saw.
+windowIconOverrides :: [(T.Text, T.Text)]
+windowIconOverrides =
+  [("stremio", "com.stremio.service")]
+
+overrideIcon :: WindowIconPixbufGetter
+overrideIcon size win = case matches of
+  [] -> pure Nothing
+  ((_needle, name) : _) -> liftIO $ getImageForIconName name size
+  where
+    haystacks = map T.toLower (windowClassHints win ++ [windowTitle win])
+    matches =
+      [ (needle, name)
+        | (needle, name) <- windowIconOverrides,
+          any (needle `T.isInfixOf`) haystacks
+      ]
+
+{-# NOINLINE unresolvedIcons #-}
+unresolvedIcons :: MVar (S.Set T.Text)
+unresolvedIcons = unsafePerformIO (newMVar S.empty)
+
+-- Once per class per bar run: this line is how a window that still misses gets
+-- added to windowIconOverrides, so it has to be cheap enough to leave on.
+logUnresolvedIcon :: WindowInfo -> TaffyIO ()
+logUnresolvedIcon win = liftIO $ do
+  let key = T.intercalate " " (windowClassHints win)
+  logged <- withMVar unresolvedIcons (pure . S.member key)
+  unless logged $ do
+    modifyMVar_ unresolvedIcons (pure . S.insert key)
+    hPutStrLn stderr $ "taffybar: no window icon for class " ++ show key ++ " title " ++ show (windowTitle win)
+
+appWindowIcon :: WindowIconPixbufGetter
+appWindowIcon = scaledWindowIconPixbufGetter unscaled
   where
     unscaled size win
-      | not (isBrowserWindow win) = defaultGetWindowIconPixbuf size win
-      | otherwise = do
+      | isBrowserWindow win = do
           mpath <- liftIO $ faviconPathFor (windowTitle win)
           case mpath of
-            Nothing -> defaultGetWindowIconPixbuf size win
-            Just path -> do
-              mpix <- liftIO $ getPixbufFromFilePath path
-              maybe (defaultGetWindowIconPixbuf size win) (pure . Just) mpix
+            Nothing -> fallbacks size win
+            Just path ->
+              liftIO (getPixbufFromFilePath path)
+                >>= maybe (fallbacks size win) (pure . Just)
+      | otherwise = fallbacks size win
+    -- taffybar's own chain first (exact desktop entry, exact class in the
+    -- theme, EWMH icons on X11), then the inference, then the report
+    fallbacks =
+      overrideIcon
+        <|||> unscaledDefaultGetWindowIconPixbuf
+        <|||> classVariantIcon
+        <|||> (\_size w -> logUnresolvedIcon w >> pure Nothing)
 
 workspacesWidget :: Maybe (WorkspaceInfo -> Bool) -> TaffyIO Gtk.Widget
 workspacesWidget visibleOverride = do
@@ -210,7 +337,7 @@ workspacesWidget visibleOverride = do
           iconSize = Just 18,
           maxIcons = Just 4,
           widgetGap = 4,
-          getWindowIconPixbuf = faviconWindowIcon
+          getWindowIconPixbuf = appWindowIcon
         }
   -- the icon strip can outgrow its allocation while app icons load; the
   -- margin keeps the next module out of the overflow instead of under it

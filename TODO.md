@@ -53,7 +53,13 @@ Make taffybar look like waybar and carry the same modules that have taffybar equ
 
 ## Notes
 
-- Taffybar 7.4.4 from the flake input, X11/xmonad session.
+- Taffybar 7.4.4 from the flake input. The session is Hyprland now, so workspaces and
+  window icons come through taffybar's Hyprland backend rather than EWMH.
+- Under Hyprland a window icon has no _NET_WM_ICON to fall back on, so the app_id
+  has to match a desktop entry or an icon theme name exactly. `windowIconOverrides`
+  in taffybar.hs pins the ones that do not (Stremio), unresolved classes are logged
+  once per bar run, and `test-icon-candidates.sh` checks the app_id -> candidate
+  name inference.
 - Primary monitor is DP-0 (2560x1080), secondary is HDMI-0 (1920x1080).
 - The gotham palette import will be dropped; waybar colors replace it.
 - Inactive waybar custom modules (`emacs_todo`, `claude`, `wireguard`, `bluetooth`) are not in the active bars and are not ported.
