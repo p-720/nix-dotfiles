@@ -283,9 +283,11 @@ export class SlotClient {
 		this.write({ t: "release", reqId });
 	}
 
-	/** A tool is running: the lease keeps the slot but can be taken back after `parkedLeaseMs`. */
-	park(reqId: string): void {
-		this.write({ t: "park", reqId });
+	/** A tool is running: the lease keeps the slot but can be taken back once its window runs out.
+	 * `ttlMs` overrides `parkedLeaseMs` for this lease - that is how a human question gets a shorter
+	 * window than a build step. */
+	park(reqId: string, ttlMs?: number): void {
+		this.write({ t: "park", reqId, ...(ttlMs === undefined ? {} : { ttlMs }) });
 	}
 
 	unpark(reqId: string): void {

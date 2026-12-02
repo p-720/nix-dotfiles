@@ -3,7 +3,7 @@
 	"maxConcurrent": 1,
 	"familyIdleGraceMs": 10000,
 	"humanHoldMs": 180000,
-	"askHoldMs": 900000,
+	"askHoldMs": 300000,
 	"pauseHoldMs": 21600000,
 	"turnEndGraceMs": 60000,
 	"priorityTtlMs": 900000,

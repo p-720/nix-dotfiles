@@ -24,7 +24,11 @@ Nothing in T3 Code is changed. This is a pi extension plus a broker daemon.
 | `endpoints` | `[]` | base URLs to arbitrate. A request is gated when the model's base URL matches one. |
 | `maxConcurrent` | 1 | in-flight requests per endpoint. An endpoint entry may override it as `{ "url": ..., "maxConcurrent": 2 }`. |
 | `familyIdleGraceMs` | 10000 | how long an endpoint stays owned by the family that last used it. |
-| `humanHoldMs` | 180000 | how long a slot stays reserved while a thread waits for a human. |
+| `humanHoldMs` | 180000 | reserved-window default when a `hold` arrives without an `ms`. |
+| `askHoldMs` | 300000 | how long an `ask_human` keeps the slot. Past that the lease is revoked and the queue runs. |
+| `pauseHoldMs` | 21600000 | how long `/pause` walls the slot off before it lapses on its own. |
+| `turnEndGraceMs` | 60000 | soft ownership kept after a turn ends, so the next turn from the same thread does not re-queue. |
+| `priorityTtlMs` | 900000 | how long an `/immediately` claim lasts before it has to be re-claimed. |
 | `notifyAfterMs` | 180000 | wait this long queued before telling the user. |
 | `leaseTtlMs` | 30000 | drop a client that stops heartbeating and give its slot back. |
 | `parkedLeaseMs` | 300000 | how long a holder parked in a tool keeps the slot before the broker takes it back. |
@@ -45,10 +49,13 @@ do not want gated just needs a different `baseUrl`.
   queued earlier. The child is recognized by the `childThreadId` in the delegation result, by its own
   thread id when it announces one, or - when it announces nothing - by being the process that shows up
   right after the delegation started.
-- A thread waiting on a human keeps the slot for `humanHoldMs`.
+- A thread that asked a human (`ask_human`) keeps the slot for `askHoldMs`: the lease parks with that
+  deadline and the family holds the slot hard. When the window runs out the broker revokes the lease,
+  the extension drops the reservation, the queue runs, and the turn re-queues once the answer lands.
 - A holder blocked in a tool keeps the slot too - the turn is still live and will ask the model
   again - but a tool is not model work, so it can hang. Once such a holder has been parked for
-  `parkedLeaseMs` the broker takes the slot back, tells that pi (`lease_revoked`), and the queue
+  `parkedLeaseMs` - or the shorter window its own `park` asked for, which is how the ask window is
+  carried - the broker takes the slot back, tells that pi (`lease_revoked`), and the queue
   runs. The parked thread re-queues on its next request. The heartbeat TTL cannot catch this case:
   the client is alive and heartbeating the whole time.
 - A delegation whose child never shows up stops reserving after `PI_SLOT_CHILD_CLAIM_MS`, so a lost

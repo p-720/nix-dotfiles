@@ -85,6 +85,8 @@ interface Lease {
 	at: number;
 	/** When the holder reported that a tool is running; null while it is waiting on the model. */
 	parkedAt: number | null;
+	/** How long this park may hold the slot: the ask window for a question, `parkedLeaseMs` for a tool. */
+	parkedTtlMs: number;
 	parkLogged: boolean;
 }
 
@@ -269,6 +271,7 @@ function rebalance(ep: Endpoint): void {
 			family: best.family,
 			at: now,
 			parkedAt: null,
+			parkedTtlMs: PARKED_MS,
 			parkLogged: false,
 		});
 		client.queued.delete(best.reqId);
@@ -538,8 +541,12 @@ function handleMessage(client: Client, message: Json): void {
 				if (lease === undefined || lease.clientId !== client.id) continue;
 				if (message.t === "park") {
 					if (lease.parkedAt !== null) return;
+					// The caller names its own deadline: a question should not get a build step's window,
+					// and ttlMs 0 is a deliberate hand-over right now.
+					lease.parkedTtlMs = typeof message.ttlMs === "number" && Number.isFinite(message.ttlMs) ? Math.max(0, message.ttlMs) : PARKED_MS;
 					lease.parkedAt = now;
 					lease.parkLogged = false;
+					logEvent(`park ${client.id} ${reqId} window=${Math.round(lease.parkedTtlMs / 1000)}s`);
 					scheduleStateWrite();
 					return;
 				}
@@ -747,7 +754,7 @@ function serve(): void {
 			for (const lease of [...ep.holders.values()]) {
 				if (lease.parkedAt === null) continue;
 				const parkedFor = now - lease.parkedAt;
-				if (parkedFor > PARKED_MS) {
+				if (parkedFor > lease.parkedTtlMs) {
 					revokeLease(ep, lease, now);
 					continue;
 				}

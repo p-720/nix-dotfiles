@@ -333,6 +333,44 @@ test("a tool that returns inside the window keeps the lease", async (t) => {
 	next.close();
 });
 
+test("a lease parked for a human question is given up on its own window, not the tool window", async (t) => {
+	const socket = await startBroker(t, { PI_SLOT_PARKED_MS: "60000" });
+	const asker = await TestClient.connect(socket, "asker");
+	const next = await TestClient.connect(socket, "next");
+
+	asker.send({ t: "acquire", reqId: "q1", endpoint: ENDPOINT });
+	await asker.granted("q1");
+	asker.send({ t: "park", reqId: "q1", ttlMs: 400 });
+	next.send({ t: "acquire", reqId: "n1", endpoint: ENDPOINT });
+	assert.ok(await next.quiet("n1"), "the slot changed hands inside the ask window");
+
+	await next.granted("n1", 3_000);
+	const revoked = await asker.expect((m) => m.t === "lease_revoked" && m.reqId === "q1", 3_000);
+	assert.ok((revoked.parkedMs as number) >= 300, "the ask lease was revoked before its window ran out");
+
+	next.send({ t: "release", reqId: "n1" });
+	asker.send({ t: "acquire", reqId: "q2", endpoint: ENDPOINT });
+	await asker.granted("q2", 3_000);
+	asker.close();
+	next.close();
+});
+
+test("a park told to give up now frees the slot on the next sweep", async (t) => {
+	const socket = await startBroker(t, { PI_SLOT_PARKED_MS: "60000" });
+	const asker = await TestClient.connect(socket, "asker");
+	const next = await TestClient.connect(socket, "next");
+
+	asker.send({ t: "acquire", reqId: "q1", endpoint: ENDPOINT });
+	await asker.granted("q1");
+	asker.send({ t: "park", reqId: "q1", ttlMs: 0 });
+	next.send({ t: "acquire", reqId: "n1", endpoint: ENDPOINT });
+	await next.granted("n1", 3_000);
+	await asker.expect((m) => m.t === "lease_revoked" && m.reqId === "q1", 3_000);
+
+	asker.close();
+	next.close();
+});
+
 test("a queued request waits behind its own process's running request", async (t) => {	const socket = await startBroker(t);
 	const solo = await TestClient.connect(socket, "solo");
 	const other = await TestClient.connect(socket, "other");

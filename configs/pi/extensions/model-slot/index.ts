@@ -30,7 +30,7 @@ const DEFAULTS: SlotConfig = {
 	maxConcurrent: 1,
 	familyIdleGraceMs: 10_000,
 	humanHoldMs: 180_000,
-	askHoldMs: 900_000,
+	askHoldMs: 300_000,
 	pauseHoldMs: 6 * 3_600_000,
 	turnEndGraceMs: 60_000,
 	priorityTtlMs: 900_000,
@@ -151,6 +151,7 @@ export default function (pi: ExtensionAPI) {
 	let lease: string | null = null;
 	let leaseEndpoint: string | null = null;
 	let parkedLease: string | null = null;
+	let parkedForAsk = false;
 	let toolsRunning = 0;
 	let humanHold = false;
 	let toolRegistered = false;
@@ -175,6 +176,7 @@ export default function (pi: ExtensionAPI) {
 		leaseEndpoint = null;
 		// Any tool parking was on this lease; a new one parks from scratch.
 		parkedLease = null;
+		parkedForAsk = false;
 		toolsRunning = 0;
 	};
 
@@ -215,9 +217,18 @@ export default function (pi: ExtensionAPI) {
 		};
 		candidate.onLeaseRevoked = (event) => {
 			if (lease === null || lease !== event.reqId) return;
+			const wasAsk = parkedForAsk;
+			if (wasAsk) {
+				// The hard hold is what walls the slot off. Dropping the lease but keeping it would idle
+				// the GPU with nobody allowed in, which is the opposite of giving the slot up.
+				humanHold = false;
+				client?.hold(false, null);
+			}
 			releaseLease();
 			ctx.ui.notify(
-				`model slot: gave up the slot after ${secondsOf(event.parkedMs)} in a tool - the next request re-queues behind whoever is running`,
+				wasAsk
+					? `model slot: gave up the slot after ${secondsOf(event.parkedMs)} waiting on you - answer and this turn re-queues behind whoever is running`
+					: `model slot: gave up the slot after ${secondsOf(event.parkedMs)} in a tool - the next request re-queues behind whoever is running`,
 				"warning",
 			);
 		};
@@ -241,11 +252,11 @@ export default function (pi: ExtensionAPI) {
 			name: "ask_human",
 			label: "Ask human",
 			description:
-				"Stop and ask the user for a decision before you continue. On a gated local model your request slot stays reserved for you for the hold window, so answering keeps your context warm.",
+				"Stop and ask the user for a decision before you continue. On a gated local model your request slot stays reserved for you for the ask window, so a quick answer keeps your context warm; past that window the queue runs and your next request waits its turn again.",
 			promptSnippet:
 				"ask_human: park your work and ask the user for a decision when the next step depends on something only they can decide.",
 			promptGuidelines: [
-				"Call ask_human instead of guessing when a decision belongs to the human; the model slot is held for them while they answer.",
+				"Call ask_human instead of guessing when a decision belongs to the human; the model slot is held for them until the ask window runs out.",
 				"Never end a turn with an unanswered question in plain text ('want me to…', 'shall I…', 'should I…'). Ask with ask_human and wait: ending the turn hands the model slot to another thread.",
 				"Do not use ask_human for routine confirmations or to report finished work.",
 			],
@@ -404,16 +415,16 @@ export default function (pi: ExtensionAPI) {
 	// id as `parentThreadId`, which is how a process announces itself.
 	pi.on("tool_execution_start", (event) => {
 		if (client === null) return;
-		// ask_human's hold reserves the slot for askHoldMs while the human thinks; parking it would
-		// revoke the slot mid-question, sooner than the window the user was promised.
-		if (event.toolName === "ask_human") return;
 		if (!/(delegate_task|t3_thread_launch|create_threads|run_scheduled_task_now)$/.test(event.toolName)) {
 			// The turn keeps its lease across tools, so a `docker compose` or build step holds the
-			// endpoint while nothing runs on it. Park it: still ours, but now revocable if it hangs.
+			// endpoint while nothing runs on it. Park it: ours, but revocable once its window runs out.
+			// ask_human parks on the shorter ask window - a human who walked away is not GPU time.
+			const askWindowMs = event.toolName === "ask_human" ? cfg.askHoldMs : null;
 			toolsRunning += 1;
 			if (toolsRunning === 1 && lease !== null) {
-				client.park(lease);
+				client.park(lease, askWindowMs ?? undefined);
 				parkedLease = lease;
+				parkedForAsk = askWindowMs !== null;
 			}
 			return;
 		}
@@ -428,6 +439,7 @@ export default function (pi: ExtensionAPI) {
 			if (toolsRunning === 0) {
 				client.unpark(parkedLease);
 				parkedLease = null;
+				parkedForAsk = false;
 			}
 		}
 		const text = resultText(event.result);
@@ -451,7 +463,7 @@ export default function (pi: ExtensionAPI) {
 	pi.on("before_agent_start", (event, ctx) => {
 		if (gatedEndpoint(cfg, ctx.model?.baseUrl) === null) return;
 		return {
-			systemPrompt: `${event.systemPrompt}\n\n## Model slot\nRequests to the active model are arbitrated by a single-slot broker on this machine: one request runs at a time, and a delegated subagent inherits this thread's place in line.\n- A request that had to queue is normal, not a fault. Wait it out; the wait is already paid for.\n- Never end a turn with an unanswered question in prose ("want me to", "shall I", "should I"). Ask with ask_human and wait for the answer: the slot stays yours while they think and the turn continues in this same context. A turn that ends without asking hands the model to another thread after a short grace, and you re-queue behind everyone.\n- You keep the model for the whole turn, so finish the work you started before stopping; if you must stop, ask_human or state the assumption you are proceeding on.`,
+			systemPrompt: `${event.systemPrompt}\n\n## Model slot\nRequests to the active model are arbitrated by a single-slot broker on this machine: one request runs at a time, and a delegated subagent inherits this thread's place in line.\n- A request that had to queue is normal, not a fault. Wait it out; the wait is already paid for.\n- Never end a turn with an unanswered question in prose ("want me to", "shall I", "should I"). Ask with ask_human and wait for the answer: the slot stays yours while they think (for the ask window, then the queue runs and answering re-queues you) and the turn continues in this same context. A turn that ends without asking hands the model to another thread after a short grace, and you re-queue behind everyone.\n- You keep the model for the whole turn, so finish the work you started before stopping; if you must stop, ask_human or state the assumption you are proceeding on.`,
 		};
 	});
 
