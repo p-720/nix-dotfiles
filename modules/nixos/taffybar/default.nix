@@ -13,6 +13,27 @@ let
   # dyreeed restarts make it a crash loop against the start limit.
   barBinPath = lib.makeBinPath [ pkgs.python3 pkgs.imagemagick pkgs.wireplumber pkgs.bash ];
 
+  # gdk-pixbuf reads one loaders.cache, and the one it ships has no svg loader
+  # (svg decoding lives in librsvg's separate module file, and nothing on this box
+  # merges the two), so every svg-only theme icon -- stremio's, at every size --
+  # resolves, fails to decode, and draws an empty slot while png apps are fine.
+  # Nixpkgs' helper for this is `gnome._gdkPixbufCacheBuilder_DO_NOT_USE` ("will
+  # go away, do not use outside Nixpkgs"), so it is spelled out here. The grep is
+  # the point, not a nicety: an unmatched glob stays literal under bash and
+  # gdk-pixbuf-query-loaders exits 0 however many modules it failed to open, so a
+  # moved or renamed librsvg loader would otherwise rebuild clean and reinstate
+  # the empty slot. Cross-compiling would need the query tool built for buildarch;
+  # all three configs here are x86_64-linux.
+  pixbufLoaders = pkgs.runCommand "taffybar-pixbuf-loaders.cache" { }
+    ''
+      shopt -s failglob
+      ${pkgs.gdk-pixbuf.dev}/bin/gdk-pixbuf-query-loaders \
+        ${pkgs.gdk-pixbuf}/lib/gdk-pixbuf-2.0/*/loaders/*.so \
+        ${pkgs.librsvg}/lib/gdk-pixbuf-2.0/*/loaders/*.so \
+        > $out
+      grep -q '^"svg" ' "$out"
+    '';
+
   # The env the dwm launch line splices as `VAR=val` prefixes, in a script
   # instead: ExecStart has no shell to take that form (see its comment).
   waylandLaunch = pkgs.writeShellScript "taffybar-wayland" ''
@@ -62,8 +83,16 @@ in {
       type = types.str;
       readOnly = true;
       default =
-        ''LOCALE_ARCHIVE=${pkgs.glibcLocales}/lib/locale/locale-archive LANG=C.UTF-8 LC_ALL=C.UTF-8'';
+        ''LOCALE_ARCHIVE=${pkgs.glibcLocales}/lib/locale/locale-archive LANG=C.UTF-8 LC_ALL=C.UTF-8 GDK_PIXBUF_MODULE_FILE=${cfg.pixbufLoaders}'';
       description = "env assignments the taffybar launch needs";
+    };
+    # both launch sites get it from here; exposed as an option so tests can
+    # point at the same cache the running bar gets
+    pixbufLoaders = mkOption {
+      type = types.package;
+      readOnly = true;
+      default = pixbufLoaders;
+      description = "gdk-pixbuf loaders cache with librsvg's svg loader merged in";
     };
   };
   # NOTE parens matter: `mkIf en {...} // x` drops x (mkIf wraps the whole
@@ -76,6 +105,9 @@ in {
       serviceConfig = {
         ExecStart =
           "${pkgs.haskellPackages.status-notifier-item}/bin/status-notifier-watcher";
+        # same decode gap as the bar: an SNI item whose icon is svg-only would
+        # otherwise render blank in the tray
+        Environment = [ "GDK_PIXBUF_MODULE_FILE=${cfg.pixbufLoaders}" ];
       };
     };
     # Wayland gives the bar no session script to loop the launch off the way
@@ -117,8 +149,9 @@ in {
           # session can never steer GTK
           "GDK_BACKEND=wayland"
           "XDG_SESSION_TYPE=wayland"
-          # no profile here ships a merged loaders.cache, so pixbuf loads nothing
-          "GDK_PIXBUF_MODULE_FILE=${pkgs.gdk-pixbuf}/lib/gdk-pixbuf-2.0/2.10.0/loaders.cache"
+          # no GDK_PIXBUF_MODULE_FILE here on purpose: it comes from barEnv, so
+          # the hyprland unit and the dwm launch line cannot disagree about which
+          # loaders the bar may decode
         ];
       };
     };

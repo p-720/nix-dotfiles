@@ -483,8 +483,8 @@ iconNameCandidates raw = filter worthwhile (nub ordered)
         ++ concatMap forms [T.split (== '.') hint, T.split (== '-') hint]
     -- try the id with its noise components gone (firefox-default -> firefox,
     -- com.slack.Slack -> slack) and the untouched one, so the spellings an
-    -- icon really carries survive the cleaning (com.stremio.service ->
-    -- stremio.service, stremio-service)
+    -- icon really carries survive the cleaning (com.stremio.Stremio ->
+    -- stremio.Stremio, Stremio)
     forms chunks = suffixNames cleaned ++ suffixNames chunks
       where
         cleaned = dropWhile vendor (filter (not . noiseWord) chunks)
@@ -525,16 +525,15 @@ iconNameCandidates raw = filter worthwhile (nub ordered)
 -- END ICON CANDIDATES
 
 -- On Wayland there is no _NET_WM_ICON to fall back on: taffybar's own EWMH
--- getter returns Nothing for HyprlandWindowIdentity, so an icon has to come
--- from a desktop entry or the icon theme. Both are indexed by exact string and
--- keyed on the app_id Hyprland reports, and the two rarely agree: Stremio
--- reports "stremio-service", its desktop file is com.stremio.service.desktop
--- and its icon is com.stremio.service, so every exact lookup misses and the
--- slot renders empty. iconNameCandidates walks the id apart -- drop vendor and
--- generic components, swap . for - -- and the getter below re-runs the same two
--- indexed lookups on the pieces. The same misses exist on X11 for apps whose
--- WM_CLASS disagrees with their desktop file, but _NET_WM_ICON usually covers
--- for them there.
+-- getter returns Nothing for HyprlandWindowIdentity, so the icon comes from a
+-- desktop entry or the icon theme, both looked up by exact string. The theme half
+-- matches the app_id Hyprland reports whenever the icon file is named after it;
+-- the desktop-entry half does not -- taffybar indexes entries by StartupWMClass,
+-- Name and a broken filename key (com.stremio.Stremio.desktop indexes as
+-- ".stremio.Stremio.desktop") -- so an id that only agrees with the file name
+-- misses, and walking it apart (drop vendor and generic components, swap . for -)
+-- is what reaches the Name spelling the entry carries, where the app's own Icon
+-- key lives. On X11 _NET_WM_ICON usually papers over the same misses.
 iconCandidatesFor :: WindowInfo -> [T.Text]
 iconCandidatesFor = nub . concatMap iconNameCandidates . windowClassHints
 
@@ -561,7 +560,13 @@ classVariantIcon size win = tryNext (iconCandidatesFor win)
 -- logUnresolvedIcon below prints what the bar saw.
 windowIconOverrides :: [(T.Text, T.Text)]
 windowIconOverrides =
-  [("stremio", "com.stremio.service")]
+  -- empty on purpose. The one entry this table had aimed stremio at
+  -- com.stremio.service, an icon name from a different Stremio packaging; this
+  -- install's app_id is com.stremio.Stremio and its icon is the theme icon of
+  -- that name, which now resolves once the bar's gdk-pixbuf can decode svg
+  -- (modules.taffybar.pixbufLoaders). A needle here shadows the chain below it,
+  -- so only add to it when both the desktop entry and the theme miss.
+  []
 
 overrideIcon :: WindowIconPixbufGetter
 overrideIcon size win = case matches of

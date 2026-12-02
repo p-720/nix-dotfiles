@@ -330,6 +330,14 @@
       "maxTokens": 131072
     },
     {
+      "id": "zai-org/GLM-5.4",
+      "name": "GLM-5.4 (CC)",
+      "api": "openai-responses",
+      "reasoning": false,
+      "contextWindow": 1000000,
+      "maxTokens": 65536
+    },
+    {
       "id": "zai-org/GLM-5.3",
       "name": "GLM-5.3 (CC)",
       "api": "openai-responses",
@@ -840,6 +848,14 @@
       "reasoning": true,
       "contextWindow": 524288,
       "maxTokens": 262144
+    },
+    {
+      "id": "amazon/ergo-1.0",
+      "name": "Ergo 1.0 (CC)",
+      "api": "openai-responses",
+      "reasoning": false,
+      "contextWindow": 1048576,
+      "maxTokens": 65536
     }
   ]
 }

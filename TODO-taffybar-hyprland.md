@@ -54,6 +54,27 @@ session on this host.
   Restart=always loop, which is what `StartLimitBurst` bounds.
 - `~/.config/taffybar/*` are out-of-store symlinks to `/etc/nixos`, so any bar started from
   the user's HOME (including test runs) runs the working-tree config. Watch that in tests.
+- **the bar could not decode svg at all**: gdk-pixbuf reads exactly one `loaders.cache`, the
+  one gdk-pixbuf ships lists ten module loaders and **no svg** (that decoding lives in
+  librsvg's separate module), and no cache on this box merges them. So an app whose icon
+  exists only as svg — stremio: `com.stremio.Stremio.svg` at every size — resolved in
+  hicolor, failed to decode, and drew an empty slot, while every png-icon app was fine.
+  `loadPixbufByName`-equivalent load reports `Couldn't recognize the image file format`.
+  Merged at build time now (`modules.taffybar.pixbufLoaders` → `barEnv`'s
+  `GDK_PIXBUF_MODULE_FILE`, same var on `gtk-sni-tray`, which had none and drew tray icons
+  through the same broken gdk-pixbuf); same binary and same config, the bar's
+  `no window icon for class "com.stremio.Stremio …"` line and the empty slot both vanish.
+  `tests/taffybar-pixbuf-loaders/run.sh` grades the cache (4 checks), and the derivation
+  itself ends in `grep -q '^"svg" ' $out` under `shopt -s failglob`: an unmatched glob stays
+  literal and `gdk-pixbuf-query-loaders` exits 0 whatever it fails to open, so without that
+  grep a moved or renamed librsvg loader rebuilds clean and reinstates the empty slot
+  (verified — the guard build fails with `no match: …`).
+- taffybar's desktop-entry index does **not** key on the desktop file's stem: measured
+  `getClassNames com.stremio.Stremio.desktop = [".stremio.Stremio.desktop", "Stremio"]`, so
+  the filename term yields leading-dot, extension-keeping junk (`xdg-desktop-entry`
+  0.1.1.7). Entries are therefore reachable only by `StartupWMClass` or `Name` — which is
+  why the `app_id` → candidates inference exists. The icon-*theme* half does match the
+  app_id exactly whenever the icon file is named after it.
 
 ## Tasks
 
@@ -216,6 +237,11 @@ trail. That evidence re-does itself identically four times on the restored tree.
    ImageMagick in `ff-favicon.py`), tray appears (watcher `Requires=` ordering), sliders move.
 6. In dwm (if ever booted there): bar looks as before plus the now-visible active plate;
    scroll still switches desktops.
+7. Svg-icon apps (stremio on workspace 8 here) show their icon. `GDK_PIXBUF_MODULE_FILE`
+   now comes from `modules.taffybar.barEnv`, so the unit's `ExecStart` has to be
+   regenerated: `rebuild-default` then `systemctl --user restart taffybar` (add
+   `daemon-reload` before the restart if the unit file itself did not refresh).
+   `tests/taffybar-pixbuf-loaders/run.sh` grades the cache without touching the session.
 
 ## Open
 
@@ -225,12 +251,17 @@ trail. That evidence re-does itself identically four times on the restored tree.
   hand in the live session: put a window urgent, watch the button.
 - Favicons, tray contents and the network widgets (wttr, pomotask with a real key) were
   deliberately stubbed or absent in every harness run; those are live-session checks.
-- Icon fallback table: landed as `windowIconOverrides` plus app_id name inference in
-  `taffybar.hs` (`test-icon-candidates.sh` checks the inference), not via
-  `addCustomIconsToDefaultWithFallbackByPath`; the getter is `appWindowIcon` now, not
-  `faviconWindowIcon`. Still unmeasured for `FFPWA-*`/`brave-*` windows — decide from the
-  live smoke test; every class that still misses prints one
+- Icon fallback table: `windowIconOverrides` is empty. The one entry it had pointed stremio
+  at `com.stremio.service`, an icon name from a different Stremio packaging; this install's
+  app_id is `com.stremio.Stremio` and the real blocker was svg decoding (see Facts), which
+  no amount of name guessing could reach. Name inference (`iconNameCandidates`,
+  `test-icon-candidates.sh`) still carries the `com.stremio.Stremio` → `Stremio` → its own
+  `Icon` key step, which is the only way in for an app_id that resembles neither the
+  `StartupWMClass` nor the `Name` of its entry. Still unmeasured for `FFPWA-*`/`brave-*`
+  windows — decide from the live smoke test; every class that still misses prints one
   `taffybar: no window icon for class …` line per bar run.
+- `gtk-sni-tray` now gets `GDK_PIXBUF_MODULE_FILE` too, but no svg-icon SNI item has shown
+  up in the tray, so that half is unmeasured.
 - `hosts/main/configuration.nix:296` still `mkForce "none+dwm"` while `hosts/common.nix:96`
   says `"hyprland"`: fine for this box (`oldpc` gets `hyprland`), wrong if that box is meant
   to boot into Hyprland. Not touched.
