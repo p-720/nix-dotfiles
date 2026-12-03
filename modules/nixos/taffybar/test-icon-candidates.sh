@@ -51,6 +51,10 @@ main = do
         ("org.vim.Vim", ["Vim", "vim"], []),
         ("firefox-default", ["firefox-default", "firefox"], ["default"]),
         ("chromium-browser", ["chromium-browser", "chromium"], ["browser"]),
+        -- the entry is indexed by Name ("UltiMaker Cura", prose) and its Icon
+        -- ("cura-icon") is unrelated to the app_id, so only the space spelling of
+        -- the id reaches the entry -- and from it the Icon key
+        ("UltiMaker-Cura", ["UltiMaker-Cura", "UltiMaker Cura", "cura"], []),
         ("Steam", ["Steam", "steam"], []),
         ("service", [], ["service"]),
         ("", [], [])

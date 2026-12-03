@@ -518,7 +518,13 @@ iconNameCandidates raw = filter worthwhile (nub ordered)
                  "ui",
                  "web"
                ]
-    joinings suffix = [f (T.intercalate sep suffix) | sep <- [".", "-"], f <- [id, T.toLower]]
+    -- a desktop entry is indexed by its Name, and a Name is prose ("UltiMaker
+    -- Cura") while an app_id is a filename ("UltiMaker-Cura"), so the joining
+    -- separator has to be guessed every way. Guessing a space is safe against the
+    -- icon theme too: no icon name on this box contains a space (measured over all
+    -- of share/icons), so that spelling can only reach the entry index.
+    joinings suffix =
+      [f (T.intercalate sep suffix) | sep <- [".", "-", " "], f <- [id, T.toLower]]
     -- a bare noise word is shared by unrelated apps, so it must never be
     -- looked up: any com.anything.service could steal the icon "service" gives
     worthwhile name = T.length name >= 3 && not (noiseWord name)

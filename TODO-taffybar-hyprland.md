@@ -75,6 +75,14 @@ session on this host.
   0.1.1.7). Entries are therefore reachable only by `StartupWMClass` or `Name` — which is
   why the `app_id` → candidates inference exists. The icon-*theme* half does match the
   app_id exactly whenever the icon file is named after it.
+- **`Name` is prose, the app_id is a filename**: Cura reports `UltiMaker-Cura`, its entry is
+  `cura.desktop` with no `StartupWMClass` and `Name=UltiMaker Cura`, and its icon is
+  `cura-icon` (png, so decoding was never the issue). Neither key contains the app_id, so
+  the inference has to guess the joining separator — `iconNameCandidates` now joins with
+  `.`, `-` **and** a space, which reaches `UltiMaker Cura`, whose entry carries the real
+  Icon key. Guessing a space cannot reach the icon theme by accident: no icon name on this
+  box contains a space (measured over all of `share/icons`). Pinned in
+  `test-icon-candidates.sh`.
 
 ## Tasks
 
@@ -260,6 +268,10 @@ trail. That evidence re-does itself identically four times on the restored tree.
   `StartupWMClass` nor the `Name` of its entry. Still unmeasured for `FFPWA-*`/`brave-*`
   windows — decide from the live smoke test; every class that still misses prints one
   `taffybar: no window icon for class …` line per bar run.
+- Still-reported misses, unfixed because neither the entry nor the theme carries the
+  name: `Xdg-desktop-portal-gtk` / `xdg-desktop-portal-gtk` (the portal's Open/Save dialogs).
+  The lowercased class is already a candidate and no such icon exists in the theme, so that
+  one needs either an override entry or a `StartupWMClass`-style pin upstream.
 - `gtk-sni-tray` now gets `GDK_PIXBUF_MODULE_FILE` too, but no svg-icon SNI item has shown
   up in the tray, so that half is unmeasured.
 - `hosts/main/configuration.nix:296` still `mkForce "none+dwm"` while `hosts/common.nix:96`
