@@ -378,6 +378,14 @@
       "maxTokens": 65536
     },
     {
+      "id": "minimax/minimax-m4",
+      "name": "MiniMax M4 (CC)",
+      "api": "openai-completions",
+      "reasoning": false,
+      "contextWindow": 1000000,
+      "maxTokens": 65536
+    },
+    {
       "id": "minimax/minimax-m3.1-flash",
       "name": "MiniMax M3.1 Flash (CC)",
       "api": "openai-completions",
@@ -722,11 +730,27 @@
       "maxTokens": 65536
     },
     {
-      "id": "recursive/flint-v1.0:free",
-      "name": "Flint (CC)",
+      "id": "thinkingmachines/inkling-2-small",
+      "name": "Inkling 2 Small (CC)",
+      "api": "openai-responses",
+      "reasoning": false,
+      "contextWindow": 1000000,
+      "maxTokens": 65536
+    },
+    {
+      "id": "recursive/flint-v1.1:free",
+      "name": "Flint 1.1 (CC)",
       "api": "openai-responses",
       "reasoning": false,
       "contextWindow": 262144,
+      "maxTokens": 65536
+    },
+    {
+      "id": "reflection/beam-contributor:free",
+      "name": "Beam 1.0 Contributor (CC)",
+      "api": "openai-responses",
+      "reasoning": false,
+      "contextWindow": 1048576,
       "maxTokens": 65536
     },
     {
@@ -855,6 +879,14 @@
       "api": "openai-responses",
       "reasoning": false,
       "contextWindow": 1048576,
+      "maxTokens": 65536
+    },
+    {
+      "id": "subquadratic/subq-savant-1.4",
+      "name": "SubQ Savant 1.4 (CC)",
+      "api": "openai-responses",
+      "reasoning": false,
+      "contextWindow": 4194304,
       "maxTokens": 65536
     }
   ]
