@@ -354,6 +354,17 @@ services.earlyoom = {
     ];
   services.openssh.enable = true;
   services.openssh.startWhenNeeded = false;
+  # reverse-tunnel reliability: without ClientAliveInterval the server never probes an idle connection,
+  # so a laptop that vanishes without FIN keeps holding the forwarded 127.0.0.1:2245 listen forever and
+  # every redial fails with "remote port forwarding failed" for hours. 30s*3 = reaped inside 90s.
+  services.openssh.settings = {
+    ClientAliveInterval = 30;
+    ClientAliveCountMax = 3;
+    # pubkey only. KbdInteractiveAuthentication must be off as well or PAM keyboard-interactive
+    # still accepts a password (it did: "Accepted keyboard-interactive/pam for andrew" in the log).
+    PasswordAuthentication = false;
+    KbdInteractiveAuthentication = false;
+  };
   modules.mihomo = {
     configFile = pkgs.lib.mkForce "/home/${config.user}/Dropbox/mihomo/config_oldpc.yaml";
   };
