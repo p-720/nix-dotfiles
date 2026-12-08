@@ -626,6 +626,7 @@ ACTION=="add|change", KERNEL=="event[0-9]*", SUBSYSTEM=="input", ATTRS{name}=="T
     gucharmap
     # autokey
     alsa-utils
+    my.freepi
     # wgcf
     # my.amneziawg-tools
     # my.amneziawg-go
