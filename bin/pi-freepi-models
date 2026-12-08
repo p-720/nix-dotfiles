@@ -1,0 +1,98 @@
+#!/usr/bin/env bash
+# Regenerate the `free-pi` provider block in pi's models.json from the live FreePi catalog.
+#
+# Why generated: the FreePi catalog rotates weekly (new ids, new names, retired models)
+# and each model's real context window is only known from free-pi-cli's own table.
+# Why the free-pi-cli JWT as the key: FreePi has no static API key on the free tier —
+# the signed-in device token in ~/.free-pi/agent/credentials.json IS the credential.
+# It is read per request through models.json's `!command` form, so a re-login is picked
+# up without touching this file.
+#
+# Requires: a signed-in free-pi-cli (`free-pi-cli` once), jq, curl.
+set -euo pipefail
+
+MODELS_JSON="${MODELS_JSON:-$HOME/.pi/agent/models.json}"   # out-of-store symlink into /etc/nixos/configs/pi
+CRED="${FREEPI_CRED:-$HOME/.free-pi/agent/credentials.json}"
+BASE="${FREEPI_BASE_URL:-https://api.freepi.ai}"
+
+[[ -r "$CRED" ]] || { echo "no FreePi sign-in at $CRED — run free-pi-cli once" >&2; exit 1; }
+[[ -f "$MODELS_JSON" ]] || { echo "no models.json at $MODELS_JSON" >&2; exit 1; }
+
+token=$(jq -r '.token // empty' "$CRED")
+[[ -n "$token" ]] || { echo "credentials.json has no token — run free-pi-cli once" >&2; exit 1; }
+
+catalog=$(curl -fsS -H "authorization: Bearer $token" "$BASE/client-version")
+
+# x-ad-context: none is what free-pi-cli itself sends when no ad session exists. Without it
+# the gateway appends a promo paragraph to the model's own reply, which then poisons context.
+provider=$(jq -n \
+  --arg base "$BASE" \
+  --arg key "!jq -r .token $CRED" \
+  --argjson catalog "$catalog" \
+  --arg envFreeOnly "${FREEPI_FREE_ONLY:-0}" \
+  '{
+    name: "FreePi",
+    baseUrl: ($base + "/v1"),
+    api: "openai-completions",
+    authHeader: true,
+    apiKey: $key,
+    headers: { "x-ad-context": "none" },
+    compat: { supportsDeveloperRole: false },
+    models: (
+      [ $catalog.models[] | select(.id != null and .display_name != null) ]
+      # FREEPI_FREE_ONLY=1 keeps only what the daily free allowance covers
+      | (if $envFreeOnly == "1" then map(select(.access != "premium_only")) else . end)
+      # cheapest first: free unlimited, then metered free, then premium by multiplier
+      | sort_by(
+          (if .access == "free_unlimited" then 0 elif .access == "free" then 1 else 2 end),
+          ((.usage_x // "0") | tonumber),
+          .display_name
+        )
+      | map({
+          id,
+          name: (
+            .display_name
+            + (if .access == "free_unlimited" then " · free unlimited"
+               elif .access == "free" then (" · " + (.usage_x // "0") + "x allowance")
+               else (" · " + (.usage_x // "?") + "x premium") end)
+            + (if .section == "defense" then " [no filter]" else "" end)
+          ),
+          reasoning: true,
+          input: ["text"],
+          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+          # free-pi-cli table of real context windows; unmatched ids fall back like it does
+          contextWindow: (
+            ({
+              particle: 420000,
+              "deepseek-v4-flash": 420000,
+              "deepseek-v4-pro": 420000,
+              "glm-5.3-flash": 420000,
+              "hy4-flash": 420000,
+              "ling-3.1-flash": 420000,
+              "solar-mini-4": 420000,
+              "fusion": 420000,
+              "ling-3.0-tiny": 262144,
+              "ling-3.0-flash": 262144,
+              "qwen3.5-35b-darkbloom": 262144,
+              "gpt-oss-20b": 131072,
+              "qwen3.7-flash": 185000,
+              "gpt-6.2-astra": 195000,
+              "deepseek-v4.1-flash-1017-ultrafast": 200000,
+              "deepseek-v4.1-flash-600tps": 200000,
+              "abliterated-large-v2": 200000
+            }[.id]
+              // (if (.id | (startswith("deepseek-v4.1-flash") or startswith("deepseek-v4-flash")))
+                  then 420000
+                  else 262144
+                end))
+          ),
+          maxTokens: 32768
+        })
+    )
+  }')
+
+count=$(jq '.models | length' <<<"$provider")
+tmp=$(mktemp)
+jq --argjson provider "$provider" '.providers["free-pi"] = $provider' "$MODELS_JSON" > "$tmp"
+mv "$tmp" "$MODELS_JSON"
+echo "wrote $MODELS_JSON: free-pi with $count models"
