@@ -15,6 +15,11 @@
   # wall figure ever looks too good against a meter, psuEfficiencyPercent = 85 is the dial.
   modules.powertrack.enable = true;
 
+  # piano hangs off the onboard VT1708S line-in on this box (blue jack); the
+  # default pci-0000_07_00.4 name is main's discrete card and matches nothing here,
+  # so the loopback used to fall back to the CM108 USB mic.
+  modules.pipewire.piano.source = "alsa_input.pci-0000_00_1b.0.analog-stereo";
+
   # users.users.andrew.extraGroups = ["corectrl" "gamemode"];
   # programs.corectrl ={
   #   enable = true;
@@ -326,7 +331,7 @@ services.earlyoom = {
       paprefs
       # discord
       speedcrunch
-      telegram-desktop
+      unstable.telegram-desktop
       # unstable-small.tdesktop
       jpegoptim
       kdePackages.filelight

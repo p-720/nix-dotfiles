@@ -770,6 +770,14 @@
       "maxTokens": 65536
     },
     {
+      "id": "stealth/crux-alpha:free",
+      "name": "Crux Alpha (CC)",
+      "api": "openai-completions",
+      "reasoning": false,
+      "contextWindow": 1048576,
+      "maxTokens": 65536
+    },
+    {
       "id": "inclusionai/ling-3.1-flash",
       "name": "Ling 3.1 Flash (CC)",
       "api": "openai-completions",

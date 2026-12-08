@@ -1,6 +1,32 @@
 { config, lib, pkgs, ... }:
 
-lib.my.withHome
+let
+  piano = config.modules.pipewire.piano;
+in
+{
+  options.modules.pipewire.piano = {
+    # PCI address of the line-in jack the piano is wired to, so it differs per
+    # host: main has a discrete card, oldpc records through the onboard codec.
+    source = lib.mkOption {
+      type = lib.types.str;
+      default = "alsa_input.pci-0000_07_00.4.analog-stereo";
+      example = "alsa_input.pci-0000_00_1b.0.analog-stereo";
+      description = ''
+        PipeWire node name of the line-in source carrying the piano.
+      '';
+    };
+    # null = follow the default sink. The passthrough wants that: it should come
+    # out of whatever the host is currently listening on.
+    sink = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = null;
+      description = ''
+        Fixed playback target for the piano loopback.
+      '';
+    };
+  };
+
+  config = lib.my.withHome
   (args: {
     home.file = {
       ".config/pipewire/pipewire.conf.d" = {
@@ -53,6 +79,29 @@ lib.my.withHome
       # (state-stream.lua never applies update-props). OBS's 1200-quantum request is
       # capped via default.clock.quantum-limit in "10-quantum" above instead.
       extraConfig.pipewire = {
+        # Piano line-in passthrough. Lives here, not in pipewire.conf.d/, because
+        # the capture device name is per host (options above).
+        "50-piano-loopback" = {
+          "context.modules" = [
+            {
+              name = "libpipewire-module-loopback";
+              args = {
+                "node.description" = "piano";
+                "target.delay.sec" = 0;
+                "capture.props" = {
+                  "node.name" = "piano_capture";
+                  "target.object" = piano.source;
+                };
+                "playback.props" = {
+                  "node.name" = "playback.piano";
+                  "node.passive" = true;
+                } // lib.optionalAttrs (piano.sink != null) {
+                  "target.object" = piano.sink;
+                };
+              };
+            }
+          ];
+        };
 
         # context.modules = [
         # {   name = "libpipewire-module-filter-chain"
@@ -234,4 +283,5 @@ lib.my.withHome
       #   };
       # };
     };
-  }
+  };
+}
