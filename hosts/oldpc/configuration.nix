@@ -318,6 +318,8 @@ services.earlyoom = {
       #   ];
       # })
       wofi
+      calibre
+      cozy
       # TODO THEME
       # libsForQt5.breeze-gtk
       # libsForQt5.breeze-qt5

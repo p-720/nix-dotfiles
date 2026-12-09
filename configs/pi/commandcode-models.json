@@ -858,6 +858,22 @@
       "maxTokens": 65536
     },
     {
+      "id": "meta/muse-ember-1.1",
+      "name": "Muse Ember 1.1 (CC)",
+      "api": "openai-responses",
+      "reasoning": false,
+      "contextWindow": 1048576,
+      "maxTokens": 65536
+    },
+    {
+      "id": "meta/muse-ember-1.1:free",
+      "name": "Muse Ember 1.1 (CC)",
+      "api": "openai-responses",
+      "reasoning": false,
+      "contextWindow": 1048576,
+      "maxTokens": 65536
+    },
+    {
       "id": "xai/grok-4.5",
       "name": "Grok 4.5 (CC)",
       "api": "openai-responses",
@@ -899,6 +915,14 @@
     },
     {
       "id": "subquadratic/subq-savant-1.4",
+      "name": "SubQ Savant 1.4 (CC)",
+      "api": "openai-responses",
+      "reasoning": false,
+      "contextWindow": 4194304,
+      "maxTokens": 65536
+    },
+    {
+      "id": "subquadratic/subq-savant-1.4:free",
       "name": "SubQ Savant 1.4 (CC)",
       "api": "openai-responses",
       "reasoning": false,
