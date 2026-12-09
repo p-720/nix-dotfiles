@@ -762,14 +762,6 @@
       "maxTokens": 256000
     },
     {
-      "id": "stealth/tinsel-alpha:free",
-      "name": "Tinsel Alpha (CC)",
-      "api": "openai-responses",
-      "reasoning": false,
-      "contextWindow": 1048576,
-      "maxTokens": 65536
-    },
-    {
       "id": "stealth/crux-alpha:free",
       "name": "Crux Alpha (CC)",
       "api": "openai-completions",
