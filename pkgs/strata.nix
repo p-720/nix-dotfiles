@@ -5,7 +5,7 @@
 
 appimageTools.wrapType2 rec {
   pname = "strata";
-  version = "0.2.11";
+  version = "0.2.29";
 
   src = fetchurl {
     url = "https://github.com/Niko1221/Strata/releases/download/v${version}/Strata-${version}-linux-x86_64.AppImage";

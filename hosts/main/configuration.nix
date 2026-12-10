@@ -280,12 +280,12 @@ ACTION=="add|change", KERNEL=="event[0-9]*", SUBSYSTEM=="input", ATTRS{name}=="T
   };
 
   # earlyoom thresholds for this host; common.nix turns the service itself on
-  services.earlyoom = {
-    freeMemThreshold = 2;
-    freeSwapThreshold = 2;
+  # services.earlyoom = {
+  #   freeMemThreshold = 2;
+  #   freeSwapThreshold = 2;
 
-    freeMemKillThreshold = 1;
-  };
+  #   freeMemKillThreshold = 1;
+  # };
 
   # Enable CUPS to print documents.
   # services.printing.enable = true;

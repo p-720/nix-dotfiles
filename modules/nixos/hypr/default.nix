@@ -127,7 +127,7 @@ in {
       environment.systemPackages = with pkgs;
         [
           gammastep
-          my.waybar
+          # my.waybar
           awww
           # hyprwall
           grim # screenshot functionality
