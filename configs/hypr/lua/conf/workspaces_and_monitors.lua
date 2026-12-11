@@ -11,7 +11,7 @@ for i = 1, 6 do
 end
 
 
-for i = 7, 11 do
+for i = 7, 10 do
     hl.workspace_rule({ workspace = tostring(i), monitor = monitor_2, persistent = true })
 end
 
