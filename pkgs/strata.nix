@@ -9,7 +9,7 @@ appimageTools.wrapType2 rec {
 
   src = fetchurl {
     url = "https://github.com/Niko1221/Strata/releases/download/v${version}/Strata-${version}-linux-x86_64.AppImage";
-    sha256 = "sha256-nKyb5/gc6Syn+wuDkYC+xz1FS4rksrwKckwGeMLiEZ4=";
+    sha256 = "sha256-MAt/MAjehkfO7PRvJl/iaASCa9U+CIBmCtfkbA72bds=";
   };
 
   # bundled gstreamer libs in the AppImage link libstdc++, absent from the
