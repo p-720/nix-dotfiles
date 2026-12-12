@@ -106,6 +106,14 @@
       "maxTokens": 65536
     },
     {
+      "id": "gpt-6.3-astra",
+      "name": "GPT-6.3 Astra (CC)",
+      "api": "openai-responses",
+      "reasoning": false,
+      "contextWindow": 1050000,
+      "maxTokens": 65536
+    },
+    {
       "id": "gpt-6.2-astra",
       "name": "GPT-6.2 Astra (CC)",
       "api": "openai-responses",
