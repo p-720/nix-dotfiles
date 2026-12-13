@@ -34,7 +34,18 @@ def load_orders():
         return json.load(f)["available_objects"]["orders"]
 
 
-def mk(order_id=1, lat=55.68580, lon=37.5431, deadline="2026-11-27T13:00:00+03:00",
+# every coordinate below is an offset from the home point, which lives outside
+# the repo (~/Dropbox/dostavista_config.py); absolute numbers close to home are
+# a home address too
+HOME = (config.HOME_LAT, config.HOME_LON)
+
+
+def at(dlat, dlon):
+    return (HOME[0] + dlat, HOME[1] + dlon)
+
+
+def mk(order_id=1, lat=HOME[0] + 0.0006, lon=HOME[1] + 0.0004,
+       deadline="2026-11-27T13:00:00+03:00",
        cash=False, buyout="0.00", denied=False, second=None):
     """A synthetic order with everything passing, mutated by keyword."""
     def point(ll, start="2026-11-27T11:30:00+03:00", finish=deadline):
@@ -44,7 +55,7 @@ def mk(order_id=1, lat=55.68580, lon=37.5431, deadline="2026-11-27T13:00:00+03:0
                 "courier_finish_datetime": finish, "is_time_start_hidden": False,
                 "meeting_type": "door_to_door", "courier_distance_m": 200,
                 "subway_station_name": None, "subway_straight_distance": None}
-    pts = [point((lat, lon)), point(second or (55.69000, 37.55000))]
+    pts = [point((lat, lon)), point(second or at(0.0042, 0.0068))]
     return {"order_id": order_id, "order_name": "№%d" % order_id, "status": "available",
             "payment_method": "cash" if cash else "balance", "vehicle_type_id": 6,
             "matter": "документы", "list_currency": "339.00", "buyout_amount": buyout,
@@ -76,7 +87,7 @@ class Predicate(unittest.TestCase):
         self.assertTrue(feed.eligible(mk(deadline="2026-11-27T23:55:00+03:00"), NOW))
 
     def test_endpoint_out_of_radius_dropped(self):
-        far = (55.75000, 37.62000)  # ~8 km out
+        far = at(0.064, 0.077)  # ~8 km out
         self.assertFalse(feed.eligible(mk(second=far), NOW))
 
     def test_every_point_checked_not_just_ends(self):
@@ -114,11 +125,9 @@ class Summary(unittest.TestCase):
         # The widget exists to find walks near home, so a nearby pair at a low price
         # must beat a far pair at a high price - and "far" means either end, not
         # just the pickup.
-        near = mk(order_id=1, lat=55.6865, lon=37.5431,
-                  second=(55.6880, 37.5460))
+        near = mk(order_id=1, second=at(0.0022, 0.0028))
         near["list_currency"] = "150.00"
-        far = mk(order_id=2, lat=55.6858, lon=37.5431,
-                 second=(55.6980, 37.5430))
+        far = mk(order_id=2, second=at(0.0122, -0.0002))
         far["list_currency"] = "500.00"
         s = feed.summarize([far, near], NOW)
         self.assertEqual([o["order_id"] for o in s["orders"]], [1, 2])

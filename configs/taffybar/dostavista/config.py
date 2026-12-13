@@ -3,12 +3,25 @@ poller re-reads it on restart and the taffybar side reads no config at all."""
 import os
 import shutil
 
-# Ленинский пр. 77к1 — Yandex's own point for the building, 3 m from the
-# constants the LSPosed module filters server-side with. Typed DMS for the same
-# spot is 55°41'08.4"N 37°32'34.9"E (~17 m off, noise at a 2 km radius); both
-# kept here because every distance the bar prints is measured from this point.
-HOME_LAT = 55.685782
-HOME_LON = 37.543201
+# The actual home point is a home address and this repo is public, so it lives
+# outside it, in ~/Dropbox/dostavista_config.py. The fallback is a city-centre
+# point tests can import from a fresh clone; the poller refuses to poll on it
+# (HOME_IS_REAL) rather than print distances measured from a lie.
+LOCAL_PATH = os.environ.get("DV_LOCAL_CONFIG") or os.path.expanduser(
+    "~/Dropbox/dostavista_config.py")
+
+try:
+    import importlib.util as _ilu
+    _spec = _ilu.spec_from_file_location("dv_local", LOCAL_PATH)
+    _local = _ilu.module_from_spec(_spec)
+    _spec.loader.exec_module(_local)
+    HOME_LAT, HOME_LON = _local.HOME_LAT, _local.HOME_LON
+# Exception, not ImportError: a missing file here raises FileNotFoundError
+except Exception:
+    HOME_LAT, HOME_LON = 55.7558, 37.6173
+    HOME_IS_REAL = False
+else:
+    HOME_IS_REAL = True
 
 # applied to first AND last point server-side, then to every point locally.
 # It is a query parameter, not a constant baked into the app: the handover

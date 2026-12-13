@@ -11,7 +11,7 @@ Three things that will silently produce garbage if you don't guard them:
     (and still writes an image), so every tile is validated for the IEND chunk;
   - a host may not use the XYZ grid at all, so the numbers we compute can be
     perfectly correct and still fetch the wrong part of the city. Every source
-    here has one tile checked against a known address (Ленинский пр. 77к1).
+    here had one tile checked by hand against a known street address.
 """
 import concurrent.futures as cf
 import json
@@ -28,7 +28,7 @@ USER_AGENT = ("Mozilla/5.0 (X11; Linux x86_64; rv:132.0) Gecko/20100101 Firefox/
 
 SOURCES = {
     # the only source here that keeps Cyrillic street names AND the German
-    # transliteration under them; verified tile-for-tile against the home address
+    # transliteration under them; verified tile-for-tile by hand
     "osm.de": "https://tile.openstreetmap.de/{z}/{x}/{y}.png",
     # maps.wikimedia.org 403s us ("restricted to Wikimedia and affiliated sites")
     # and openstreetmap.org serves a fixed block tile without a Referer, so the

@@ -339,6 +339,12 @@ def main():
     ap.add_argument("--no-notify", action="store_true")
     args = ap.parse_args()
 
+    # the fallback point is city centre, not home: measuring from it would print
+    # confident, wrong distances on the bar and rank the wrong orders first
+    if not config.HOME_IS_REAL:
+        log("no home point: put HOME_LAT/HOME_LON in %s" % config.LOCAL_PATH)
+        return 2
+
     runtime = {"session": read_session(), "failures": 0, "notified_kind": None,
                "stale_since": None, "state": "ok", "working": None,
                "last_good": {"count": 0, "total_rub": 0, "orders": []},
