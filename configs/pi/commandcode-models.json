@@ -29,7 +29,7 @@
       "id": "claude-fable-5-2",
       "name": "Claude Fable 5.2 (CC)",
       "api": "anthropic-messages",
-      "reasoning": false,
+      "reasoning": true,
       "contextWindow": 1000000,
       "maxTokens": 65536
     },
@@ -109,7 +109,7 @@
       "id": "gpt-6.3-astra",
       "name": "GPT-6.3 Astra (CC)",
       "api": "openai-responses",
-      "reasoning": false,
+      "reasoning": true,
       "contextWindow": 1050000,
       "maxTokens": 65536
     },
@@ -117,7 +117,7 @@
       "id": "gpt-6.2-astra",
       "name": "GPT-6.2 Astra (CC)",
       "api": "openai-responses",
-      "reasoning": false,
+      "reasoning": true,
       "contextWindow": 1050000,
       "maxTokens": 65536
     },
@@ -125,7 +125,7 @@
       "id": "gpt-6.2-sol",
       "name": "GPT-6.2 Sol (CC)",
       "api": "openai-responses",
-      "reasoning": false,
+      "reasoning": true,
       "contextWindow": 1050000,
       "maxTokens": 65536
     },
@@ -269,7 +269,7 @@
       "id": "deepseek/deepseek-v4.1-flash-ultrafast",
       "name": "DeepSeek V4.1 Flash Ultrafast (CC)",
       "api": "openai-responses",
-      "reasoning": false,
+      "reasoning": true,
       "contextWindow": 1048576,
       "maxTokens": 65536
     },
@@ -341,9 +341,9 @@
       "id": "zai-org/GLM-5.4",
       "name": "GLM-5.4 (CC)",
       "api": "openai-responses",
-      "reasoning": false,
+      "reasoning": true,
       "contextWindow": 1000000,
-      "maxTokens": 65536
+      "maxTokens": 128000
     },
     {
       "id": "zai-org/GLM-5.3",
@@ -389,7 +389,7 @@
       "id": "minimax/minimax-m4",
       "name": "MiniMax M4 (CC)",
       "api": "openai-completions",
-      "reasoning": false,
+      "reasoning": true,
       "contextWindow": 1000000,
       "maxTokens": 65536
     },
@@ -437,7 +437,7 @@
       "id": "xiaomi/mimo-v2.6-pro",
       "name": "MiMo V2.6 Pro (CC)",
       "api": "openai-responses",
-      "reasoning": false,
+      "reasoning": true,
       "contextWindow": 1048576,
       "maxTokens": 65536
     },
@@ -445,7 +445,7 @@
       "id": "xiaomi/mimo-v2.6-pro-ultraspeed",
       "name": "MiMo V2.6 Pro UltraSpeed (CC)",
       "api": "openai-responses",
-      "reasoning": false,
+      "reasoning": true,
       "contextWindow": 1048576,
       "maxTokens": 65536
     },
@@ -453,7 +453,7 @@
       "id": "xiaomi/mimo-v2.6-flash",
       "name": "MiMo V2.6 Flash (CC)",
       "api": "openai-responses",
-      "reasoning": false,
+      "reasoning": true,
       "contextWindow": 1048576,
       "maxTokens": 65536
     },
@@ -461,7 +461,7 @@
       "id": "Qwen/Qwen4-Max",
       "name": "Qwen 4 Max (CC)",
       "api": "openai-responses",
-      "reasoning": false,
+      "reasoning": true,
       "contextWindow": 1000000,
       "maxTokens": 65536
     },
@@ -565,7 +565,7 @@
       "id": "stepfun/Step-5",
       "name": "Step 5 (CC)",
       "api": "openai-completions",
-      "reasoning": false,
+      "reasoning": true,
       "contextWindow": 1000000,
       "maxTokens": 65536
     },
@@ -597,7 +597,7 @@
       "id": "tencent/hy4",
       "name": "Tencent Hy4 (CC)",
       "api": "openai-completions",
-      "reasoning": false,
+      "reasoning": true,
       "contextWindow": 1024000,
       "maxTokens": 65536
     },
@@ -605,7 +605,7 @@
       "id": "tencent/hy4-flash",
       "name": "Tencent Hy4 Flash (CC)",
       "api": "openai-completions",
-      "reasoning": false,
+      "reasoning": true,
       "contextWindow": 1024000,
       "maxTokens": 65536
     },
@@ -621,7 +621,7 @@
       "id": "google/gemini-4-carbon",
       "name": "Gemini 4 Carbon (CC)",
       "api": "openai-responses",
-      "reasoning": false,
+      "reasoning": true,
       "contextWindow": 1000000,
       "maxTokens": 65536
     },
@@ -629,7 +629,7 @@
       "id": "google/gemini-4-neon",
       "name": "Gemini 4 Neon (CC)",
       "api": "openai-responses",
-      "reasoning": false,
+      "reasoning": true,
       "contextWindow": 1000000,
       "maxTokens": 65536
     },
@@ -733,7 +733,7 @@
       "id": "thinkingmachines/inkling-2-mini",
       "name": "Inkling 2 Mini (CC)",
       "api": "openai-completions",
-      "reasoning": false,
+      "reasoning": true,
       "contextWindow": 1048576,
       "maxTokens": 65536
     },
@@ -741,15 +741,15 @@
       "id": "thinkingmachines/inkling-2-small",
       "name": "Inkling 2 Small (CC)",
       "api": "openai-responses",
-      "reasoning": false,
+      "reasoning": true,
       "contextWindow": 1000000,
-      "maxTokens": 65536
+      "maxTokens": 128000
     },
     {
       "id": "recursive/flint-v1.1:free",
       "name": "Flint 1.1 (CC)",
       "api": "openai-responses",
-      "reasoning": false,
+      "reasoning": true,
       "contextWindow": 262144,
       "maxTokens": 65536
     },
@@ -757,9 +757,9 @@
       "id": "reflection/beam-contributor:free",
       "name": "Beam 1.0 Contributor (CC)",
       "api": "openai-responses",
-      "reasoning": false,
+      "reasoning": true,
       "contextWindow": 1048576,
-      "maxTokens": 65536
+      "maxTokens": 131072
     },
     {
       "id": "stealth/glyph-cluster:free",
@@ -773,7 +773,7 @@
       "id": "stealth/crux-alpha:free",
       "name": "Crux Alpha (CC)",
       "api": "openai-completions",
-      "reasoning": false,
+      "reasoning": true,
       "contextWindow": 1048576,
       "maxTokens": 65536
     },
@@ -789,9 +789,9 @@
       "id": "inclusionai/ling-3.1-flash-1019",
       "name": "Ling 3.1 Flash 1019 (CC)",
       "api": "openai-completions",
-      "reasoning": false,
+      "reasoning": true,
       "contextWindow": 1000000,
-      "maxTokens": 65536
+      "maxTokens": 262144
     },
     {
       "id": "meta/muse-spark-1.1",
@@ -853,7 +853,7 @@
       "id": "meta/muse-ember",
       "name": "Muse Ember (CC)",
       "api": "openai-responses",
-      "reasoning": false,
+      "reasoning": true,
       "contextWindow": 1048576,
       "maxTokens": 65536
     },
@@ -861,15 +861,7 @@
       "id": "meta/muse-ember-1.1",
       "name": "Muse Ember 1.1 (CC)",
       "api": "openai-responses",
-      "reasoning": false,
-      "contextWindow": 1048576,
-      "maxTokens": 65536
-    },
-    {
-      "id": "meta/muse-ember-1.1:free",
-      "name": "Muse Ember 1.1 (CC)",
-      "api": "openai-responses",
-      "reasoning": false,
+      "reasoning": true,
       "contextWindow": 1048576,
       "maxTokens": 65536
     },
@@ -909,15 +901,23 @@
       "id": "amazon/ergo-1.0",
       "name": "Ergo 1.0 (CC)",
       "api": "openai-responses",
-      "reasoning": false,
+      "reasoning": true,
       "contextWindow": 1048576,
-      "maxTokens": 65536
+      "maxTokens": 131072
     },
     {
       "id": "subquadratic/subq-savant-1.4",
       "name": "SubQ Savant 1.4 (CC)",
       "api": "openai-responses",
-      "reasoning": false,
+      "reasoning": true,
+      "contextWindow": 4194304,
+      "maxTokens": 65536
+    },
+    {
+      "id": "subquadratic/subq-savant-1.4:free",
+      "name": "SubQ Savant 1.4 (CC)",
+      "api": "openai-completions",
+      "reasoning": true,
       "contextWindow": 4194304,
       "maxTokens": 65536
     }

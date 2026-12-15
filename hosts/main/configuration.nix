@@ -627,6 +627,7 @@ ACTION=="add|change", KERNEL=="event[0-9]*", SUBSYSTEM=="input", ATTRS{name}=="T
     # autokey
     alsa-utils
     my.freepi
+    my.command-code
     # wgcf
     # my.amneziawg-tools
     # my.amneziawg-go
