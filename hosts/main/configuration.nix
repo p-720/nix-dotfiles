@@ -659,6 +659,7 @@ ACTION=="add|change", KERNEL=="event[0-9]*", SUBSYSTEM=="input", ATTRS{name}=="T
     keepassxc
     tree
     my.realm-studio-bin
+    my.spawn
     # remmina
     (pkgs.whisper-cpp.overrideAttrs (oldAttrs: {
       src = pkgs.fetchFromGitHub {

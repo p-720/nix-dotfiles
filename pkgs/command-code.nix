@@ -8,10 +8,10 @@
 
 buildNpmPackage (finalAttrs: {
   pname = "command-code";
-  version = "1.96.2";
+  version = "1.96.3";
   src = fetchurl {
     url = "https://registry.npmjs.org/command-code/-/command-code-${finalAttrs.version}.tgz";
-    hash = "sha256-vyBlWpESHOe0E0mNtvT70S9s5X/r2ViHe8NpIDRD4+A=";
+    hash = "sha256-nxNvQ0dw5IENyeNgMfApaQNBhGXduincNvpATxE7jmU=";
   };
   nodejs = nodejs_24;
   npmDepsHash = "sha256-9dGcpf98eY6KpWymnn+frBnKR0vtAlRwbNo2PaDbE7M=";
