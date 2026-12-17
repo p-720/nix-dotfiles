@@ -1,0 +1,770 @@
+[
+ {
+  "id": "deepseek-v4.1-flash",
+  "name": "DeepSeek V4.1 Flash \u00b7 free unlimited",
+  "api": "openai-completions",
+  "provider": "freepi",
+  "baseUrl": "https://api.freepi.ai/v1",
+  "reasoning": true,
+  "input": [
+   "text"
+  ],
+  "cost": {
+   "input": 0,
+   "output": 0,
+   "cacheRead": 0,
+   "cacheWrite": 0
+  },
+  "contextWindow": 420000,
+  "maxTokens": 32768,
+  "compat": {
+   "supportsDeveloperRole": false,
+   "supportsStrictMode": false
+  },
+  "type": "chat"
+ },
+ {
+  "id": "glm-5.3-flash",
+  "name": "GLM 5.3 Flash \u00b7 free unlimited",
+  "api": "openai-completions",
+  "provider": "freepi",
+  "baseUrl": "https://api.freepi.ai/v1",
+  "reasoning": true,
+  "input": [
+   "text"
+  ],
+  "cost": {
+   "input": 0,
+   "output": 0,
+   "cacheRead": 0,
+   "cacheWrite": 0
+  },
+  "contextWindow": 420000,
+  "maxTokens": 32768,
+  "compat": {
+   "supportsDeveloperRole": false,
+   "supportsStrictMode": false
+  },
+  "type": "chat"
+ },
+ {
+  "id": "particle",
+  "name": "Particle-1 \u00b7 free unlimited",
+  "api": "openai-completions",
+  "provider": "freepi",
+  "baseUrl": "https://api.freepi.ai/v1",
+  "reasoning": true,
+  "input": [
+   "text"
+  ],
+  "cost": {
+   "input": 0,
+   "output": 0,
+   "cacheRead": 0,
+   "cacheWrite": 0
+  },
+  "contextWindow": 420000,
+  "maxTokens": 32768,
+  "compat": {
+   "supportsDeveloperRole": false,
+   "supportsStrictMode": false
+  },
+  "type": "chat"
+ },
+ {
+  "id": "hy4-flash",
+  "name": "Hy4 Flash \u00b7 0.2x allowance",
+  "api": "openai-completions",
+  "provider": "freepi",
+  "baseUrl": "https://api.freepi.ai/v1",
+  "reasoning": true,
+  "input": [
+   "text"
+  ],
+  "cost": {
+   "input": 0,
+   "output": 0,
+   "cacheRead": 0,
+   "cacheWrite": 0
+  },
+  "contextWindow": 420000,
+  "maxTokens": 32768,
+  "compat": {
+   "supportsDeveloperRole": false,
+   "supportsStrictMode": false
+  },
+  "type": "chat"
+ },
+ {
+  "id": "ling-3.0-flash",
+  "name": "Ling 3.0 Flash \u00b7 0.2x allowance",
+  "api": "openai-completions",
+  "provider": "freepi",
+  "baseUrl": "https://api.freepi.ai/v1",
+  "reasoning": true,
+  "input": [
+   "text"
+  ],
+  "cost": {
+   "input": 0,
+   "output": 0,
+   "cacheRead": 0,
+   "cacheWrite": 0
+  },
+  "contextWindow": 262144,
+  "maxTokens": 32768,
+  "compat": {
+   "supportsDeveloperRole": false,
+   "supportsStrictMode": false
+  },
+  "type": "chat"
+ },
+ {
+  "id": "gpt-oss-20b",
+  "name": "GPT-OSS 20B \u00b7 0.3x allowance",
+  "api": "openai-completions",
+  "provider": "freepi",
+  "baseUrl": "https://api.freepi.ai/v1",
+  "reasoning": true,
+  "input": [
+   "text"
+  ],
+  "cost": {
+   "input": 0,
+   "output": 0,
+   "cacheRead": 0,
+   "cacheWrite": 0
+  },
+  "contextWindow": 131072,
+  "maxTokens": 32768,
+  "compat": {
+   "supportsDeveloperRole": false,
+   "supportsStrictMode": false
+  },
+  "type": "chat"
+ },
+ {
+  "id": "ling-3.1-flash",
+  "name": "Ling 3.1 Flash \u00b7 0.4x allowance",
+  "api": "openai-completions",
+  "provider": "freepi",
+  "baseUrl": "https://api.freepi.ai/v1",
+  "reasoning": true,
+  "input": [
+   "text"
+  ],
+  "cost": {
+   "input": 0,
+   "output": 0,
+   "cacheRead": 0,
+   "cacheWrite": 0
+  },
+  "contextWindow": 420000,
+  "maxTokens": 32768,
+  "compat": {
+   "supportsDeveloperRole": false,
+   "supportsStrictMode": false
+  },
+  "type": "chat"
+ },
+ {
+  "id": "solar-mini-4",
+  "name": "Solar Mini 4 \u00b7 0.4x allowance",
+  "api": "openai-completions",
+  "provider": "freepi",
+  "baseUrl": "https://api.freepi.ai/v1",
+  "reasoning": true,
+  "input": [
+   "text"
+  ],
+  "cost": {
+   "input": 0,
+   "output": 0,
+   "cacheRead": 0,
+   "cacheWrite": 0
+  },
+  "contextWindow": 420000,
+  "maxTokens": 32768,
+  "compat": {
+   "supportsDeveloperRole": false,
+   "supportsStrictMode": false
+  },
+  "type": "chat"
+ },
+ {
+  "id": "savant-1.4",
+  "name": "Savant 1.4 \u00b7 0.6x allowance",
+  "api": "openai-completions",
+  "provider": "freepi",
+  "baseUrl": "https://api.freepi.ai/v1",
+  "reasoning": true,
+  "input": [
+   "text"
+  ],
+  "cost": {
+   "input": 0,
+   "output": 0,
+   "cacheRead": 0,
+   "cacheWrite": 0
+  },
+  "contextWindow": 262144,
+  "maxTokens": 32768,
+  "compat": {
+   "supportsDeveloperRole": false,
+   "supportsStrictMode": false
+  },
+  "type": "chat"
+ },
+ {
+  "id": "qwen3.7-flash",
+  "name": "Qwen 3.7 Flash \u00b7 0.9x allowance",
+  "api": "openai-completions",
+  "provider": "freepi",
+  "baseUrl": "https://api.freepi.ai/v1",
+  "reasoning": true,
+  "input": [
+   "text"
+  ],
+  "cost": {
+   "input": 0,
+   "output": 0,
+   "cacheRead": 0,
+   "cacheWrite": 0
+  },
+  "contextWindow": 185000,
+  "maxTokens": 32768,
+  "compat": {
+   "supportsDeveloperRole": false,
+   "supportsStrictMode": false
+  },
+  "type": "chat"
+ },
+ {
+  "id": "qwen4-35b-a3b",
+  "name": "\u2728 Qwen 4 35B A3B \u00b7 0.4x premium",
+  "api": "openai-completions",
+  "provider": "freepi",
+  "baseUrl": "https://api.freepi.ai/v1",
+  "reasoning": true,
+  "input": [
+   "text"
+  ],
+  "cost": {
+   "input": 0,
+   "output": 0,
+   "cacheRead": 0,
+   "cacheWrite": 0
+  },
+  "contextWindow": 262144,
+  "maxTokens": 32768,
+  "compat": {
+   "supportsDeveloperRole": false,
+   "supportsStrictMode": false
+  },
+  "type": "chat"
+ },
+ {
+  "id": "inkling-2-mini",
+  "name": "Inkling 2 Mini \u00b7 0.7x premium",
+  "api": "openai-completions",
+  "provider": "freepi",
+  "baseUrl": "https://api.freepi.ai/v1",
+  "reasoning": true,
+  "input": [
+   "text"
+  ],
+  "cost": {
+   "input": 0,
+   "output": 0,
+   "cacheRead": 0,
+   "cacheWrite": 0
+  },
+  "contextWindow": 262144,
+  "maxTokens": 32768,
+  "compat": {
+   "supportsDeveloperRole": false,
+   "supportsStrictMode": false
+  },
+  "type": "chat"
+ },
+ {
+  "id": "mimo-v2.6-flash",
+  "name": "MiMo V2.6 Flash (Xiaomi) \u00b7 0.8x premium",
+  "api": "openai-completions",
+  "provider": "freepi",
+  "baseUrl": "https://api.freepi.ai/v1",
+  "reasoning": true,
+  "input": [
+   "text"
+  ],
+  "cost": {
+   "input": 0,
+   "output": 0,
+   "cacheRead": 0,
+   "cacheWrite": 0
+  },
+  "contextWindow": 262144,
+  "maxTokens": 32768,
+  "compat": {
+   "supportsDeveloperRole": false,
+   "supportsStrictMode": false
+  },
+  "type": "chat"
+ },
+ {
+  "id": "solar-pro-4",
+  "name": "Solar Pro 4 \u00b7 1.2x premium",
+  "api": "openai-completions",
+  "provider": "freepi",
+  "baseUrl": "https://api.freepi.ai/v1",
+  "reasoning": true,
+  "input": [
+   "text"
+  ],
+  "cost": {
+   "input": 0,
+   "output": 0,
+   "cacheRead": 0,
+   "cacheWrite": 0
+  },
+  "contextWindow": 262144,
+  "maxTokens": 32768,
+  "compat": {
+   "supportsDeveloperRole": false,
+   "supportsStrictMode": false
+  },
+  "type": "chat"
+ },
+ {
+  "id": "deepseek-v4.1-flash-1017-ultrafast",
+  "name": "DeepSeek V4.1 Flash 600tps \u00b7 1.6x premium",
+  "api": "openai-completions",
+  "provider": "freepi",
+  "baseUrl": "https://api.freepi.ai/v1",
+  "reasoning": true,
+  "input": [
+   "text"
+  ],
+  "cost": {
+   "input": 0,
+   "output": 0,
+   "cacheRead": 0,
+   "cacheWrite": 0
+  },
+  "contextWindow": 200000,
+  "maxTokens": 32768,
+  "compat": {
+   "supportsDeveloperRole": false,
+   "supportsStrictMode": false
+  },
+  "type": "chat"
+ },
+ {
+  "id": "qwen3.5-35b-darkbloom",
+  "name": "Qwen3.5 35B (Darkbloom) \u00b7 2.1x premium",
+  "api": "openai-completions",
+  "provider": "freepi",
+  "baseUrl": "https://api.freepi.ai/v1",
+  "reasoning": true,
+  "input": [
+   "text"
+  ],
+  "cost": {
+   "input": 0,
+   "output": 0,
+   "cacheRead": 0,
+   "cacheWrite": 0
+  },
+  "contextWindow": 262144,
+  "maxTokens": 32768,
+  "compat": {
+   "supportsDeveloperRole": false,
+   "supportsStrictMode": false
+  },
+  "type": "chat"
+ },
+ {
+  "id": "amazon-ergo-1.0",
+  "name": "Amazon Ergo \u00b7 5.8x premium",
+  "api": "openai-completions",
+  "provider": "freepi",
+  "baseUrl": "https://api.freepi.ai/v1",
+  "reasoning": true,
+  "input": [
+   "text"
+  ],
+  "cost": {
+   "input": 0,
+   "output": 0,
+   "cacheRead": 0,
+   "cacheWrite": 0
+  },
+  "contextWindow": 262144,
+  "maxTokens": 32768,
+  "compat": {
+   "supportsDeveloperRole": false,
+   "supportsStrictMode": false
+  },
+  "type": "chat"
+ },
+ {
+  "id": "deepseek-v4-pro",
+  "name": "DeepSeek V4 Pro \u00b7 5.9x premium",
+  "api": "openai-completions",
+  "provider": "freepi",
+  "baseUrl": "https://api.freepi.ai/v1",
+  "reasoning": true,
+  "input": [
+   "text"
+  ],
+  "cost": {
+   "input": 0,
+   "output": 0,
+   "cacheRead": 0,
+   "cacheWrite": 0
+  },
+  "contextWindow": 420000,
+  "maxTokens": 32768,
+  "compat": {
+   "supportsDeveloperRole": false,
+   "supportsStrictMode": false
+  },
+  "type": "chat"
+ },
+ {
+  "id": "ultra-ultra-fast-credits",
+  "name": "Ultra Ultra Fast (credits) \u00b7 8.5x premium",
+  "api": "openai-completions",
+  "provider": "freepi",
+  "baseUrl": "https://api.freepi.ai/v1",
+  "reasoning": true,
+  "input": [
+   "text"
+  ],
+  "cost": {
+   "input": 0,
+   "output": 0,
+   "cacheRead": 0,
+   "cacheWrite": 0
+  },
+  "contextWindow": 262144,
+  "maxTokens": 32768,
+  "compat": {
+   "supportsDeveloperRole": false,
+   "supportsStrictMode": false
+  },
+  "type": "chat"
+ },
+ {
+  "id": "glm-5.4",
+  "name": "GLM 5.4 \u00b7 12x premium",
+  "api": "openai-completions",
+  "provider": "freepi",
+  "baseUrl": "https://api.freepi.ai/v1",
+  "reasoning": true,
+  "input": [
+   "text"
+  ],
+  "cost": {
+   "input": 0,
+   "output": 0,
+   "cacheRead": 0,
+   "cacheWrite": 0
+  },
+  "contextWindow": 262144,
+  "maxTokens": 32768,
+  "compat": {
+   "supportsDeveloperRole": false,
+   "supportsStrictMode": false
+  },
+  "type": "chat"
+ },
+ {
+  "id": "gemini-4-hydrogen",
+  "name": "Gemini 4 Hydrogen \u00b7 14x premium",
+  "api": "openai-completions",
+  "provider": "freepi",
+  "baseUrl": "https://api.freepi.ai/v1",
+  "reasoning": true,
+  "input": [
+   "text"
+  ],
+  "cost": {
+   "input": 0,
+   "output": 0,
+   "cacheRead": 0,
+   "cacheWrite": 0
+  },
+  "contextWindow": 262144,
+  "maxTokens": 32768,
+  "compat": {
+   "supportsDeveloperRole": false,
+   "supportsStrictMode": false
+  },
+  "type": "chat"
+ },
+ {
+  "id": "gemini-4-carbon",
+  "name": "Gemini 4 Carbon \u00b7 19x premium",
+  "api": "openai-completions",
+  "provider": "freepi",
+  "baseUrl": "https://api.freepi.ai/v1",
+  "reasoning": true,
+  "input": [
+   "text"
+  ],
+  "cost": {
+   "input": 0,
+   "output": 0,
+   "cacheRead": 0,
+   "cacheWrite": 0
+  },
+  "contextWindow": 262144,
+  "maxTokens": 32768,
+  "compat": {
+   "supportsDeveloperRole": false,
+   "supportsStrictMode": false
+  },
+  "type": "chat"
+ },
+ {
+  "id": "abliterated-large-flash",
+  "name": "Abliterated Large Flash \u00b7 20x premium [no filter]",
+  "api": "openai-completions",
+  "provider": "freepi",
+  "baseUrl": "https://api.freepi.ai/v1",
+  "reasoning": true,
+  "input": [
+   "text"
+  ],
+  "cost": {
+   "input": 0,
+   "output": 0,
+   "cacheRead": 0,
+   "cacheWrite": 0
+  },
+  "contextWindow": 262144,
+  "maxTokens": 32768,
+  "compat": {
+   "supportsDeveloperRole": false,
+   "supportsStrictMode": false
+  },
+  "type": "chat"
+ },
+ {
+  "id": "deepseek-v4.1-flash-abliterated",
+  "name": "DeepSeek V4.1 Flash Abliterated \u00b7 20x premium [no filter]",
+  "api": "openai-completions",
+  "provider": "freepi",
+  "baseUrl": "https://api.freepi.ai/v1",
+  "reasoning": true,
+  "input": [
+   "text"
+  ],
+  "cost": {
+   "input": 0,
+   "output": 0,
+   "cacheRead": 0,
+   "cacheWrite": 0
+  },
+  "contextWindow": 420000,
+  "maxTokens": 32768,
+  "compat": {
+   "supportsDeveloperRole": false,
+   "supportsStrictMode": false
+  },
+  "type": "chat"
+ },
+ {
+  "id": "glm-4.7-flash-heretic",
+  "name": "GLM 4.7 Flash Heretic \u00b7 20x premium [no filter]",
+  "api": "openai-completions",
+  "provider": "freepi",
+  "baseUrl": "https://api.freepi.ai/v1",
+  "reasoning": true,
+  "input": [
+   "text"
+  ],
+  "cost": {
+   "input": 0,
+   "output": 0,
+   "cacheRead": 0,
+   "cacheWrite": 0
+  },
+  "contextWindow": 262144,
+  "maxTokens": 32768,
+  "compat": {
+   "supportsDeveloperRole": false,
+   "supportsStrictMode": false
+  },
+  "type": "chat"
+ },
+ {
+  "id": "gemma-4-uncensored",
+  "name": "Gemma 4 Uncensored \u00b7 20x premium [no filter]",
+  "api": "openai-completions",
+  "provider": "freepi",
+  "baseUrl": "https://api.freepi.ai/v1",
+  "reasoning": true,
+  "input": [
+   "text"
+  ],
+  "cost": {
+   "input": 0,
+   "output": 0,
+   "cacheRead": 0,
+   "cacheWrite": 0
+  },
+  "contextWindow": 262144,
+  "maxTokens": 32768,
+  "compat": {
+   "supportsDeveloperRole": false,
+   "supportsStrictMode": false
+  },
+  "type": "chat"
+ },
+ {
+  "id": "uncensored-1.2",
+  "name": "Uncensored 1.2 \u00b7 20x premium [no filter]",
+  "api": "openai-completions",
+  "provider": "freepi",
+  "baseUrl": "https://api.freepi.ai/v1",
+  "reasoning": true,
+  "input": [
+   "text"
+  ],
+  "cost": {
+   "input": 0,
+   "output": 0,
+   "cacheRead": 0,
+   "cacheWrite": 0
+  },
+  "contextWindow": 262144,
+  "maxTokens": 32768,
+  "compat": {
+   "supportsDeveloperRole": false,
+   "supportsStrictMode": false
+  },
+  "type": "chat"
+ },
+ {
+  "id": "kimi-k3.1-pro",
+  "name": "Kimi K3.1 Pro \u00b7 22x premium",
+  "api": "openai-completions",
+  "provider": "freepi",
+  "baseUrl": "https://api.freepi.ai/v1",
+  "reasoning": true,
+  "input": [
+   "text"
+  ],
+  "cost": {
+   "input": 0,
+   "output": 0,
+   "cacheRead": 0,
+   "cacheWrite": 0
+  },
+  "contextWindow": 262144,
+  "maxTokens": 32768,
+  "compat": {
+   "supportsDeveloperRole": false,
+   "supportsStrictMode": false
+  },
+  "type": "chat"
+ },
+ {
+  "id": "gemini-4-neon",
+  "name": "Gemini 4 Neon \u00b7 29x premium",
+  "api": "openai-completions",
+  "provider": "freepi",
+  "baseUrl": "https://api.freepi.ai/v1",
+  "reasoning": true,
+  "input": [
+   "text"
+  ],
+  "cost": {
+   "input": 0,
+   "output": 0,
+   "cacheRead": 0,
+   "cacheWrite": 0
+  },
+  "contextWindow": 262144,
+  "maxTokens": 32768,
+  "compat": {
+   "supportsDeveloperRole": false,
+   "supportsStrictMode": false
+  },
+  "type": "chat"
+ },
+ {
+  "id": "qwen3.6-plus-uncensored",
+  "name": "Qwen 3.6 Plus Uncensored \u00b7 37x premium [no filter]",
+  "api": "openai-completions",
+  "provider": "freepi",
+  "baseUrl": "https://api.freepi.ai/v1",
+  "reasoning": true,
+  "input": [
+   "text"
+  ],
+  "cost": {
+   "input": 0,
+   "output": 0,
+   "cacheRead": 0,
+   "cacheWrite": 0
+  },
+  "contextWindow": 262144,
+  "maxTokens": 32768,
+  "compat": {
+   "supportsDeveloperRole": false,
+   "supportsStrictMode": false
+  },
+  "type": "chat"
+ },
+ {
+  "id": "gpt-6.2-astra",
+  "name": "GPT-6.2 Astra \u00b7 51x premium",
+  "api": "openai-completions",
+  "provider": "freepi",
+  "baseUrl": "https://api.freepi.ai/v1",
+  "reasoning": true,
+  "input": [
+   "text"
+  ],
+  "cost": {
+   "input": 0,
+   "output": 0,
+   "cacheRead": 0,
+   "cacheWrite": 0
+  },
+  "contextWindow": 195000,
+  "maxTokens": 32768,
+  "compat": {
+   "supportsDeveloperRole": false,
+   "supportsStrictMode": false
+  },
+  "type": "chat"
+ },
+ {
+  "id": "abliterated-large-v2",
+  "name": "Abliterated Large V2 \u00b7 60x premium [no filter]",
+  "api": "openai-completions",
+  "provider": "freepi",
+  "baseUrl": "https://api.freepi.ai/v1",
+  "reasoning": true,
+  "input": [
+   "text"
+  ],
+  "cost": {
+   "input": 0,
+   "output": 0,
+   "cacheRead": 0,
+   "cacheWrite": 0
+  },
+  "contextWindow": 200000,
+  "maxTokens": 32768,
+  "compat": {
+   "supportsDeveloperRole": false,
+   "supportsStrictMode": false
+  },
+  "type": "chat"
+ }
+]

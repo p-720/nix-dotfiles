@@ -576,7 +576,7 @@ ACTION=="add|change", KERNEL=="event[0-9]*", SUBSYSTEM=="input", ATTRS{name}=="T
   # modules.timed-lock.time = "23:00:00";
   modules.vm.enable = false;
   zramSwap.enable = false;
-  modules.sunshine.enable = false;
+  modules.sunshine.enable = true;
   # zramSwap.memoryPercent = 80;
   # zramSwap.writebackDevice = "/dev/sdb1";
 
@@ -901,6 +901,7 @@ ACTION=="add|change", KERNEL=="event[0-9]*", SUBSYSTEM=="input", ATTRS{name}=="T
     my.ketch
     unstable.cline
     my.kilo
+    my.learnharness
     # tdesktop_p-720
     nil
     jpegoptim
