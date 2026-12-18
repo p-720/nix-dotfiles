@@ -628,6 +628,7 @@ ACTION=="add|change", KERNEL=="event[0-9]*", SUBSYSTEM=="input", ATTRS{name}=="T
     alsa-utils
     my.freepi
     my.command-code
+    my.freebuff
     # wgcf
     # my.amneziawg-tools
     # my.amneziawg-go

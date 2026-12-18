@@ -18,5 +18,10 @@
   "extensions": [
     "-builtin:mcp",
     "!image-context.ts"
-  ]
+  ],
+  "extensionChangelogVersions": {
+    "{\"source\":\"npm:pi-rtk-optimizer\",\"scope\":\"project\"}": "0.9.0",
+    "{\"source\":\"npm:pi-lens\",\"scope\":\"project\"}": "4.4.7",
+    "{\"source\":\"npm:@sting8k/pi-vcc\",\"scope\":\"user\"}": "0.13.1"
+  }
 }
