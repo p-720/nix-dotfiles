@@ -629,6 +629,7 @@ ACTION=="add|change", KERNEL=="event[0-9]*", SUBSYSTEM=="input", ATTRS{name}=="T
     my.freepi
     my.command-code
     my.freebuff
+    (my.freebuff-acp.override { freebuff = my.freebuff; })
     # wgcf
     # my.amneziawg-tools
     # my.amneziawg-go

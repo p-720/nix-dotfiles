@@ -1073,7 +1073,9 @@ pomoApply o s =
       pomoName = pick asText "name" (pomoName s),
       pomoHabitId = pick asNumber "activeHabitId" (pomoHabitId s),
       pomoStartMs = pick asNumber "startTime" (pomoStartMs s),
-      pomoElapsedBefore = pick asInt "elapsedBefore" (pomoElapsedBefore s)
+      -- the wire field is seconds (the web/Android/rofi state shape); the record
+      -- keeps milliseconds so the clock text and the ±60s shift share a unit
+      pomoElapsedBefore = pick asSecondsMs "elapsedBefore" (pomoElapsedBefore s)
     }
   where
     at key = pomoAt key o
@@ -1082,9 +1084,9 @@ pomoApply o s =
       Just v -> f v
     asBool (Bool b) = b
     asBool _ = False
-    asInt (Number n) = truncate n
-    asInt Null = 0
-    asInt _ = 0
+    asSecondsMs (Number n) = truncate (n * 1000)
+    asSecondsMs Null = 0
+    asSecondsMs _ = 0
     asNumber (Number n) = Just (truncate n)
     asNumber _ = Nothing
     asText (String t) = Just t
@@ -1114,7 +1116,8 @@ pomoShiftPayload st shiftMs nowMs =
           "mode" .= (modeText :: T.Text),
           "running" .= pomoRunning st,
           "startTime" .= (Just nowMs :: Maybe Int),
-          "elapsedBefore" .= (max 0 (pomoElapsedMs st nowMs + shiftMs) :: Int)
+          -- protocol field is seconds; the record's field is milliseconds
+          "elapsedBefore" .= (max 0 (pomoElapsedMs st nowMs + shiftMs) `div` 1000 :: Int)
         ]
     ]
   where

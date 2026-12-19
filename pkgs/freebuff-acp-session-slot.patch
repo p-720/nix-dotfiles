@@ -1,0 +1,727 @@
+--- a/src/agent.mjs
++++ b/src/agent.mjs
+@@ -1,13 +1,15 @@
+ // ACP (Agent Client Protocol) agent: JSON-RPC methods over stdio.
+ import crypto from "node:crypto";
+ import fs from "node:fs";
++import path from "node:path";
+ import { FreebuffSession } from "./session.mjs";
++import { defaultConfigDir } from "./transcript.mjs";
+ 
+ export const PROTOCOL_VERSION = 1;
+ 
+ export const AGENT_CAPABILITIES = {
+-  loadSession: false,
+-  promptCapabilities: { image: false, audio: false, embeddedContext: false },
++  loadSession: true,
++  promptCapabilities: { image: true, audio: false, embeddedContext: false },
+   mcpCapabilities: { http: false, sse: false },
+ };
+ 
+@@ -25,6 +27,36 @@
+       options.createSession || ((sessionOptions) => new FreebuffSession(sessionOptions));
+     this.log = options.log || (() => {});
+     this.sessions = new Map();
++    this.configDir = process.env.FREEBUFF_ACP_CONFIG_DIR || defaultConfigDir();
++    this.registryPath = path.join(this.configDir, "freebuff-acp-sessions.json");
++  }
++
++  _readSessionRegistry() {
++    try {
++      const data = JSON.parse(fs.readFileSync(this.registryPath, "utf8"));
++      return data && typeof data === "object" ? data : {};
++    } catch {
++      return {};
++    }
++  }
++
++  _rememberSession(sessionId, record) {
++    try {
++      const registry = this._readSessionRegistry();
++      registry[sessionId] = { ...record, updatedAt: Date.now() };
++      const entries = Object.entries(registry)
++        .sort((a, b) => (b[1].updatedAt || 0) - (a[1].updatedAt || 0))
++        .slice(0, 200);
++      fs.mkdirSync(this.configDir, { recursive: true });
++      fs.writeFileSync(this.registryPath, JSON.stringify(Object.fromEntries(entries), null, 2));
++    } catch {
++      // Session resumption then falls back to a fresh Freebuff chat.
++    }
++  }
++
++  _lookupSession(sessionId) {
++    const record = this._readSessionRegistry()[sessionId];
++    return record && typeof record === "object" ? record : null;
+   }
+ 
+   // Handles one parsed JSON-RPC message. Returns the response object for
+@@ -70,27 +102,61 @@
+           throw new RpcError(-32000, `Working directory does not exist: ${cwd}`);
+         }
+         const sessionId = crypto.randomUUID();
+-        const session = await this.createSession({
+-          cwd,
+-          onUpdate: (update) => {
+-            this._notify("session/update", { sessionId, update });
+-          },
+-          log: (text) => this.log(`[${sessionId.slice(0, 8)}] ${text}`),
+-        });
++        let session;
+         try {
+-          const info = await session.start();
+-          const entry = { session, chatId: info && info.chatId };
+-          this.sessions.set(sessionId, entry);
+-          this.log(`session ${sessionId} started for ${cwd} (chat ${entry.chatId})`);
+-          return { sessionId };
++          session = await this.createSession({
++            cwd,
++            onUpdate: (update) => {
++              this._notify("session/update", { sessionId, update });
++            },
++            log: (text) => this.log(`[${sessionId.slice(0, 8)}] ${text}`),
++            onChatChange: (chatId) => {
++              this._rememberSession(sessionId, { cwd, chatId });
++              const entry = this.sessions.get(sessionId);
++              if (entry) entry.chatId = chatId;
++            },
++          });
+         } catch (err) {
+-          try {
+-            session.close();
+-          } catch {
+-            // Ignore cleanup errors.
+-          }
+           throw new RpcError(-32000, err.message);
+         }
++        this.sessions.set(sessionId, { session, chatId: null });
++        this.log(`session ${sessionId} created for ${cwd} (TUI starts on first prompt)`);
++        return { sessionId };
++      }
++
++      case "session/load": {
++        const sessionId = params.sessionId;
++        const cwd = params.cwd;
++        if (typeof sessionId !== "string" || sessionId.length === 0) {
++          throw new RpcError(-32602, "session/load needs a sessionId");
++        }
++        if (typeof cwd !== "string" || cwd.length === 0) {
++          throw new RpcError(-32602, "session/load needs a cwd");
++        }
++        if (this.sessions.has(sessionId)) return {};
++        const known = this._lookupSession(sessionId);
++        const resumeChatId = known && typeof known.chatId === "string" ? known.chatId : null;
++        let session;
++        try {
++          session = await this.createSession({
++            cwd,
++            continueChatId: resumeChatId,
++            onUpdate: (update) => {
++              this._notify("session/update", { sessionId, update });
++            },
++            log: (text) => this.log(`[${sessionId.slice(0, 8)}] ${text}`),
++            onChatChange: (chatId) => {
++              this._rememberSession(sessionId, { cwd, chatId });
++              const entry = this.sessions.get(sessionId);
++              if (entry) entry.chatId = chatId;
++            },
++          });
++        } catch (err) {
++          throw new RpcError(-32000, err.message);
++        }
++        this.sessions.set(sessionId, { session, chatId: resumeChatId });
++        this.log(`session ${sessionId} loaded for ${cwd} (TUI starts on first prompt)`);
++        return {};
+       }
+ 
+       case "session/prompt": {
+@@ -98,15 +164,20 @@
+         const prompt = params.prompt;
+         if (!Array.isArray(prompt)) throw new RpcError(-32602, "session/prompt needs a prompt array");
+         const parts = [];
++        const images = [];
+         for (const part of prompt) {
+           if (!part || typeof part !== "object") continue;
+           if (part.type === "text" && typeof part.text === "string") parts.push(part.text);
+-          else throw new RpcError(-32602, `Unsupported prompt content type: ${part.type}. freebuff-acp accepts text only.`);
++          else if (part.type === "image" && typeof part.data === "string" && typeof part.mimeType === "string") {
++            images.push({ data: part.data, mimeType: part.mimeType });
++          } else {
++            throw new RpcError(-32602, `Unsupported prompt content type: ${part.type}. freebuff-acp accepts text and image only.`);
++          }
+         }
+         const text = parts.join("\n").trim();
+-        if (!text) throw new RpcError(-32602, "session/prompt needs at least one text part");
++        if (!text && images.length === 0) throw new RpcError(-32602, "session/prompt needs at least one text or image part");
+         try {
+-          const { stopReason } = await entry.session.prompt(text);
++          const { stopReason } = await entry.session.prompt(text, images);
+           return { stopReason };
+         } catch (err) {
+           throw new RpcError(-32000, err.message);
+@@ -119,6 +190,19 @@
+         return null;
+       }
+ 
++      case "session/close": {
++        const entry = this.sessions.get(params.sessionId);
++        if (entry) {
++          try {
++            entry.session.close();
++          } catch {
++            // Ignore cleanup errors.
++          }
++          this.sessions.delete(params.sessionId);
++        }
++        return {};
++      }
++
+       case "session/set_mode":
+         throw new RpcError(-32601, "session/set_mode is not supported by freebuff-acp");
+ 
+--- a/src/log-watcher.mjs
++++ b/src/log-watcher.mjs
+@@ -4,6 +4,9 @@
+ const ERROR_PATTERN =
+   /capacity|rate.?limit|free hours|free session|usage limit|out of (free )?hours|not available in your country|too many requests|quota|limit reached|refus/i;
+ 
++const ADMITTED_PATTERN =
++  /\[freebuff-session\] resuming the hour|\[message-queue\] Processing next message from queue|\[send-message\] Sending message/i;
++
+ export class LogTail {
+   constructor(filePath) {
+     this.filePath = filePath;
+@@ -50,8 +53,11 @@
+           continue;
+         }
+         const data = entry.data || {};
+-        if (data.shouldEndTurn === true && /End agent/i.test(entry.msg || "")) {
++        const msg = String(entry.msg || "");
++        if (data.shouldEndTurn === true && /End agent/i.test(msg)) {
+           signals.push({ type: "endTurn" });
++        } else if (ADMITTED_PATTERN.test(msg)) {
++          signals.push({ type: "admitted" });
+         } else if (
+           (entry.level === "ERROR" || entry.level === "FATAL") &&
+           ERROR_PATTERN.test(`${entry.msg || ""} ${JSON.stringify(data)}`)
+--- a/src/pty.mjs
++++ b/src/pty.mjs
+@@ -25,6 +25,7 @@
+   child.on("exit", (code, signal) => onExit && onExit({ code, signal }));
+ 
+   return {
++    pid: child.pid,
+     write(text) {
+       if (child.stdin.writable) child.stdin.write(text);
+     },
+--- a/src/session.mjs
++++ b/src/session.mjs
+@@ -2,6 +2,7 @@
+ // Prompts are typed into the TUI; replies and tool calls are read from the
+ // chat transcript that Freebuff writes to disk.
+ import fs from "node:fs";
++import os from "node:os";
+ import path from "node:path";
+ import { spawnPty } from "./pty.mjs";
+ import { LogTail } from "./log-watcher.mjs";
+@@ -20,8 +21,131 @@
+     .replace(/[\x00-\x08\x0b\x0c\x0e-\x1a\x1c-\x1f\x7f]/g, "");
+ }
+ 
++const IMAGE_EXTENSIONS = {
++  "image/png": "png",
++  "image/jpeg": "jpg",
++  "image/jpg": "jpg",
++  "image/webp": "webp",
++  "image/gif": "gif",
++  "image/bmp": "bmp",
++  "image/tiff": "tiff",
++  "image/svg+xml": "svg",
++  "image/avif": "avif",
++  "image/heic": "heic",
++};
++
++// The TUI attaches an image when an image path is pasted into its input. Save
++// ACP image blocks as temp files so the prompt can paste their paths first.
++function saveImagesToTemp(images) {
++  if (!Array.isArray(images) || images.length === 0) return [];
++  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "freebuff-acp-img-"));
++  return images.map((image, index) => {
++    let data = String(image.data || "");
++    if (data.startsWith("data:")) {
++      const comma = data.indexOf(",");
++      if (comma >= 0) data = data.slice(comma + 1);
++    }
++    const mime = String(image.mimeType || "").toLowerCase();
++    const extension = IMAGE_EXTENSIONS[mime] || "png";
++    const file = path.join(dir, `image-${index}.${extension}`);
++    fs.writeFileSync(file, Buffer.from(data, "base64"));
++    return file;
++  });
++}
++
+ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+ 
++const LIVE_LEASE_PREFIX = "freebuff-live-";
++
++function readLeaseHolders(configDir) {
++  const holders = [];
++  let names;
++  try {
++    names = fs.readdirSync(configDir);
++  } catch {
++    return holders;
++  }
++  for (const name of names) {
++    if (!name.startsWith(LIVE_LEASE_PREFIX) || !name.endsWith(".json")) continue;
++    try {
++      const record = JSON.parse(fs.readFileSync(path.join(configDir, name), "utf8"));
++      const pid = Number(record.ownerPid);
++      if (Number.isInteger(pid) && pid > 1) holders.push({ pid, record });
++    } catch {
++      // Torn or already-removed lease file.
++    }
++  }
++  return holders;
++}
++
++function pidAlive(pid) {
++  try {
++    process.kill(pid, 0);
++    return true;
++  } catch {
++    return false;
++  }
++}
++
++function parentPidOf(pid) {
++  try {
++    const stat = fs.readFileSync(`/proc/${pid}/stat`, "utf8");
++    const rest = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
++    const ppid = Number(rest[1]);
++    return Number.isInteger(ppid) ? ppid : null;
++  } catch {
++    return null;
++  }
++}
++
++function cmdlineOf(pid) {
++  try {
++    return fs.readFileSync(`/proc/${pid}/cmdline`, "utf8").replace(/\0/g, " ");
++  } catch {
++    return "";
++  }
++}
++
++function isBridgeOwned(pid) {
++  let current = pid;
++  for (let depth = 0; depth < 8 && current && current > 1; depth++) {
++    if (cmdlineOf(current).includes("freebuff-acp")) return true;
++    current = parentPidOf(current);
++  }
++  return false;
++}
++
++// Free mode admits one live CLI session at a time; other TUIs hold a
++// `freebuff-live-<pid>.json` lease and leave new ones stuck on "holding
++// queued messages until rejoin". Terminate sibling freebuff-acp TUIs so the
++// new TUI can resume the session slot instead of hanging.
++async function evictSiblingLeases(configDir, log) {
++  const blockers = () =>
++    readLeaseHolders(configDir).filter((holder) => pidAlive(holder.pid) && isBridgeOwned(holder.pid));
++  const initial = blockers();
++  if (initial.length === 0) return;
++  for (const holder of initial) {
++    log(`evicting sibling Freebuff TUI pid ${holder.pid} to claim the single free session slot`);
++    try {
++      process.kill(holder.pid, "SIGTERM");
++    } catch {
++      // Already gone.
++    }
++  }
++  const sigtermDeadline = Date.now() + 1500;
++  while (Date.now() < sigtermDeadline && blockers().length > 0) await sleep(100);
++  const stubborn = blockers();
++  for (const holder of stubborn) {
++    try {
++      process.kill(holder.pid, "SIGKILL");
++    } catch {
++      // Already gone.
++    }
++  }
++  const killDeadline = Date.now() + 2500;
++  while (Date.now() < killDeadline && blockers().length > 0) await sleep(100);
++}
++
+ export class FreebuffSession {
+   constructor(options = {}) {
+     this.cwd = path.resolve(options.cwd || process.cwd());
+@@ -29,12 +153,28 @@
+     this.bin = options.bin || process.env.FREEBUFF_ACP_BIN || "freebuff";
+     this.trustAgents = options.trustAgents ?? process.env.FREEBUFF_ACP_TRUST_AGENTS !== "0";
+     this.pollMs = options.pollMs || Number(process.env.FREEBUFF_ACP_POLL_MS || 200);
+-    this.idleMs = options.idleMs || Number(process.env.FREEBUFF_ACP_IDLE_MS || 120000);
++    this.idleMs = options.idleMs || Number(process.env.FREEBUFF_ACP_IDLE_MS || 300000);
++    this.maxTurnMs = Number(process.env.FREEBUFF_ACP_MAX_TURN_MS || 3600000);
+     this.readyTimeoutMs = options.readyTimeoutMs || Number(process.env.FREEBUFF_ACP_READY_TIMEOUT_MS || 45000);
++    this.stallMs = Number(process.env.FREEBUFF_ACP_STALL_MS || 30000);
+     this.onUpdate = options.onUpdate || (() => {});
+     this.log = options.log || (() => {});
++    this.onChatChange = options.onChatChange || (() => {});
+     this.spawn = options.spawnPty || spawnPty;
+ 
++    this.generation = 0;
++    this.childPid = null;
++    this.turnText = "";
++    this.sawAdmission = false;
++    this.admissionRetried = false;
++    this.recovering = false;
++    this.endTurnAt = 0;
++    this.turnPtyActivity = false;
++    this.turnHadProgress = false;
++    this.turnImageFiles = [];
++    this.initialContinueChatId = options.continueChatId || null;
++    this.started = false;
++
+     this.chatsDir = chatsDirFor(this.configDir, this.cwd);
+     this.chatId = null;
+     this.chatDir = null;
+@@ -52,30 +192,65 @@
+     this.sawOutput = "";
+   }
+ 
+-  async start() {
++  async start(continueChatId = null) {
+     if (!fs.existsSync(this.cwd)) throw new Error(`Working directory does not exist: ${this.cwd}`);
++    this.exited = false;
++
++    await evictSiblingLeases(this.configDir, this.log);
++
+     const before = new Set(listChatDirs(this.chatsDir));
+     const startedAt = Date.now();
+     let readyOutput = false;
+     let dirSeenAt = 0;
++    let resumed = false;
++    let logAdmitted = false;
++    this.chatId = null;
++    this.chatDir = null;
++    this.messagesPath = null;
++    this.logPath = null;
++    this.logTail = null;
++
++    if (continueChatId) {
++      const dir = path.join(this.chatsDir, continueChatId);
++      if (fs.existsSync(path.join(dir, "chat-messages.json"))) {
++        resumed = true;
++        this.chatId = continueChatId;
++        this.chatDir = dir;
++        this.messagesPath = path.join(dir, "chat-messages.json");
++        this.logPath = path.join(dir, "log.jsonl");
++        this.logTail = new LogTail(this.logPath);
++        this.logTail.reset();
++        dirSeenAt = Date.now();
++      }
++    }
+ 
+     const args = ["--cwd", this.cwd];
+     if (this.trustAgents) args.push("--trust-agents");
++    if (resumed) args.push("--continue", continueChatId);
+ 
++    const generation = ++this.generation;
++    this.sawOutput = "";
+     this.child = this.spawn({
+       bin: this.bin,
+       args,
+       cwd: this.cwd,
+       onData: (data) => {
++        if (generation !== this.generation) return;
++        if (this.busy) {
++          this.turnPtyActivity = true;
++          this.lastActivity = Date.now();
++        }
+         this.sawOutput = (this.sawOutput + stripAnsi(data)).slice(-4000);
+         if (/Enter a coding task/i.test(this.sawOutput)) readyOutput = true;
+       },
+       onExit: (info) => {
++        if (generation !== this.generation) return;
+         this.exited = true;
+         this.log(`freebuff process exited: ${JSON.stringify(info)}`);
+         if (this.busy && this.pending) this._finalize("cancelled");
+       },
+     });
++    this.childPid = this.child.pid || null;
+ 
+     while (Date.now() - startedAt < this.readyTimeoutMs) {
+       if (this.exited) throw new Error("freebuff exited before the session was ready");
+@@ -92,11 +267,24 @@
+           dirSeenAt = Date.now();
+         }
+       }
+-      if (this.chatDir && (readyOutput || Date.now() - dirSeenAt > 1500)) {
+-        await sleep(300);
+-        this.timer = setInterval(() => this._tick(), this.pollMs);
+-        if (this.timer.unref) this.timer.unref();
+-        return { chatId: this.chatId, chatDir: this.chatDir };
++      if (this.chatDir) {
++        const waited = Date.now() - dirSeenAt;
++        if (this.logTail) {
++          const { signals } = this.logTail.readNew();
++          for (const signal of signals) {
++            if (signal.type === "admitted") logAdmitted = true;
++          }
++        }
++        const admitted = logAdmitted && waited > 2500;
++        const fallback = waited > (resumed ? 8000 : 6000);
++        if (admitted || fallback) {
++          await sleep(500);
++          this.timer = setInterval(() => this._tick(), this.pollMs);
++          if (this.timer.unref) this.timer.unref();
++          this.started = true;
++          this.onChatChange(this.chatId);
++          return { chatId: this.chatId, chatDir: this.chatDir };
++        }
+       }
+       await sleep(100);
+     }
+@@ -104,28 +292,110 @@
+     throw new Error("freebuff did not become ready in time (is `freebuff` installed and logged in?)");
+   }
+ 
+-  async prompt(text) {
++  async prompt(text, images = []) {
++    if (!this.started) {
++      const resumeChat = this.initialContinueChatId;
++      this.initialContinueChatId = null;
++      await this.start(resumeChat);
++    }
++    if (this.exited) await this._reopen();
+     if (this.exited) throw new Error("The freebuff session has ended");
+     if (this.busy) throw new Error("This session is already running a prompt");
+ 
++    this.turnImageFiles = saveImagesToTemp(images);
++    this.turnText = text;
++    this.busy = true;
++    this.cancelRequested = false;
++    this.sawAdmission = false;
++    this.admissionRetried = false;
++    this.messageChunksThisTurn = 0;
++
++    let resolveTurn;
++    const turn = new Promise((resolve) => {
++      resolveTurn = resolve;
++    });
++    this.pending = { resolve: resolveTurn };
++    try {
++      await this._sendTurn(text, this.turnImageFiles);
++    } catch (err) {
++      if (this.pending) this.pending = null;
++      this.busy = false;
++      this._cleanupImages();
++      throw err;
++    }
++    return turn;
++  }
++
++  _cleanupImages() {
++    if (!this.turnImageFiles || this.turnImageFiles.length === 0) return;
++    for (const file of this.turnImageFiles) {
++      try {
++        fs.unlinkSync(file);
++      } catch {
++        // Already removed.
++      }
++    }
++    try {
++      fs.rmdirSync(path.dirname(this.turnImageFiles[0]));
++    } catch {
++      // Already removed or not empty.
++    }
++    this.turnImageFiles = [];
++  }
++
++  async _sendTurn(text, imageFiles = []) {
+     const existing = this.messagesPath ? readTranscript(this.messagesPath) : null;
+     this.baseIndex = existing ? existing.length : 0;
+     this.messageChunksThisTurn = 0;
+-    this.busy = true;
+-    this.cancelRequested = false;
++    this.endTurnAt = 0;
++    this.turnPtyActivity = false;
++    this.turnHadProgress = false;
+     this.turnStartedAt = Date.now();
+     this.lastActivity = Date.now();
+     if (this.logTail) this.logTail.reset();
+ 
+-    const paste = "\x1b[200~" + cleanPrompt(text) + "\x1b[201~";
+-    this.child.write(paste);
+-    await sleep(250);
++    for (const file of imageFiles) {
++      const base = path.basename(file);
++      this.child.write("\x1b[200~" + file + "\x1b[201~");
++      const deadline = Date.now() + 6000;
++      while (Date.now() < deadline) {
++        await sleep(100);
++        if (this.sawOutput.includes(base)) break;
++        if (/Failed to add (pending )?image/i.test(this.sawOutput)) {
++          this.log(`Freebuff could not attach image ${file}`);
++          break;
++        }
++      }
++      await sleep(200);
++    }
++
++    if (String(text).length > 0) {
++      const paste = "\x1b[200~" + cleanPrompt(text) + "\x1b[201~";
++      this.child.write(paste);
++      await sleep(250);
++    }
+     this.child.write("\r");
+-    this.log("prompt sent");
++    this.log(`prompt sent${imageFiles.length > 0 ? ` with ${imageFiles.length} image(s)` : ""}`);
++  }
+ 
+-    return new Promise((resolve) => {
+-      this.pending = { resolve };
+-    });
++  async _reopen() {
++    const resumeChat = this.chatId;
++    this.log(`reopening freebuff session${resumeChat ? ` from chat ${resumeChat}` : ""}`);
++    this.generation++;
++    if (this.timer) clearInterval(this.timer);
++    this.timer = null;
++    if (this.child) {
++      try {
++        this.child.kill();
++      } catch {
++        // Already gone.
++      }
++    }
++    this.child = null;
++    this.childPid = null;
++    this.exited = false;
++    this.diff = new TranscriptDiff();
++    await this.start(resumeChat);
+   }
+ 
+   async cancel() {
+@@ -142,10 +412,42 @@
+   }
+ 
+   close() {
++    this.generation++;
+     if (this.timer) clearInterval(this.timer);
+     this.timer = null;
+     if (this.child && !this.exited) this.child.kill();
+     if (this.pending) this._finalize("cancelled");
++    this._cleanupImages();
++  }
++
++  async _recoverStalledTurn() {
++    if (this.admissionRetried) {
++      this.onUpdate({
++        sessionUpdate: "agent_message_chunk",
++        content: {
++          type: "text",
++          text: "[Freebuff] The free session slot is still held by another Freebuff session; the turn could not start.\n",
++        },
++      });
++      this._finalize("refusal");
++      return;
++    }
++    this.admissionRetried = true;
++    this.recovering = true;
++    this.log("no admission for turn; reclaiming the Freebuff session slot");
++    try {
++      await this._reopen();
++      if (!this.busy) return;
++      await this._sendTurn(this.turnText, this.turnImageFiles);
++    } catch (err) {
++      this.onUpdate({
++        sessionUpdate: "agent_message_chunk",
++        content: { type: "text", text: `[Freebuff] ${err.message}\n` },
++      });
++      this._finalize("refusal");
++    } finally {
++      this.recovering = false;
++    }
+   }
+ 
+   _tick() {
+@@ -159,16 +461,23 @@
+         this.onUpdate(update);
+         changed = true;
+       }
++      if (updates.length > 0) this.turnHadProgress = true;
+     }
+ 
+     if (this.logTail) {
+       const { grew, signals } = this.logTail.readNew();
+-      if (grew) changed = true;
++      if (grew) {
++        changed = true;
++        this.turnHadProgress = true;
++      }
+       for (const signal of signals) {
++        if (signal.type === "admitted") {
++          this.sawAdmission = true;
++          this.lastActivity = Date.now();
++        }
+         if (signal.type === "endTurn") {
+           this.lastActivity = Date.now();
+-          if (!this.cancelRequested) this._finalize("end_turn");
+-          return;
++          if (!this.cancelRequested && !this.endTurnAt) this.endTurnAt = Date.now();
+         }
+         if (signal.type === "error") {
+           this.onUpdate({
+@@ -182,12 +491,42 @@
+       }
+     }
+ 
++    if (this.endTurnAt && !this.cancelRequested && Date.now() - this.endTurnAt >= 600) {
++      this._finalize("end_turn");
++      return;
++    }
++
++    if (
++      !this.recovering &&
++      !this.sawAdmission &&
++      !this.cancelRequested &&
++      !this.turnPtyActivity &&
++      !this.turnHadProgress &&
++      this.messageChunksThisTurn === 0 &&
++      Date.now() - this.turnStartedAt > this.stallMs
++    ) {
++      this._recoverStalledTurn();
++      return;
++    }
++
+     if (changed) this.lastActivity = Date.now();
+     if (Date.now() - this.lastActivity > this.idleMs) {
+-      this._finalize("end_turn");
++      this._failTurn("Timed out waiting for Freebuff to make progress.");
++      return;
++    }
++    if (this.busy && Date.now() - this.turnStartedAt > this.maxTurnMs) {
++      this._failTurn("The Freebuff turn exceeded the maximum duration and was stopped.");
+     }
+   }
+ 
++  _failTurn(message) {
++    this.onUpdate({
++      sessionUpdate: "agent_message_chunk",
++      content: { type: "text", text: `[Freebuff] ${message}\n` },
++    });
++    this._finalize("refusal");
++  }
++
+   _finalize(stopReason) {
+     if (!this.busy) return;
+     // Last look at the transcript so the final text is not lost.
+@@ -204,6 +543,7 @@
+     this.pending = null;
+     this.busy = false;
+     this.cancelRequested = false;
++    this._cleanupImages();
+     const reason = stopReason === "cancelled" ? "cancelled" : stopReason;
+     if (pending) pending.resolve({ stopReason: reason });
+   }
