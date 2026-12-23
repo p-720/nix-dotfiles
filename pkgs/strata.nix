@@ -1,16 +1,32 @@
 { appimageTools
 , fetchurl
 , lib
+, patch
 }:
 
-appimageTools.wrapType2 rec {
-  pname = "strata";
-  version = "0.2.29";
+let
+  version = "0.2.40";
 
   src = fetchurl {
     url = "https://github.com/Niko1221/Strata/releases/download/v${version}/Strata-${version}-linux-x86_64.AppImage";
-    sha256 = "sha256-MAt/MAjehkfO7PRvJl/iaASCa9U+CIBmCtfkbA72bds=";
+    sha256 = "sha256-bOkvne+l1yjthzOqbj057LCbqa68qavjE6WcI4gA32s=";
   };
+
+  # extract + wrap by hand instead of wrapType2: its internal extract forwards only
+  # pname/version/src, so a postExtract there is dropped silently.
+  unpacked = appimageTools.extract {
+    pname = "strata";
+    inherit version src;
+    postExtract = ''
+      patch -p1 -d "$out" < ${../patches/strata-0.2.40-muse-image-cache.patch}
+    '';
+  };
+in
+appimageTools.wrapAppImage {
+  pname = "strata";
+  inherit version;
+
+  src = unpacked;
 
   # bundled gstreamer libs in the AppImage link libstdc++, absent from the
   # default FHS env

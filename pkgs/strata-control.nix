@@ -1,13 +1,13 @@
 { lib, runCommand, fetchurl, gnutar }:
 
 let
-  version = "0.1.58";
+  version = "0.1.92";
 
   # The official headless distribution (Strata Terminal): its own CPython 3.12, its own packages,
   # serve/server.py, strata_cli/strata_control. No desktop app, no system python.
   src = fetchurl {
-    url = "https://github.com/Niko1221/Strata/releases/download/v0.2.12/strata-control-${version}-linux-x86_64.tar.gz";
-    hash = "sha256-/M5Me5D1nE8Q8WGBpxkLOr55+q28nu84J4/cY14CiBc=";
+    url = "https://github.com/Niko1221/Strata/releases/download/v0.2.40/strata-control-${version}-linux-x86_64.tar.gz";
+    hash = "sha256-CkNosDCeqGAdFu70zcYD40vkOH7H1zgJC07Dww52kJA=";
   };
 in
 runCommand "strata-control-${version}" {

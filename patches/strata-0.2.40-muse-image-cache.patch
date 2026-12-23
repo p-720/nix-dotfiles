@@ -1,0 +1,65 @@
+--- a/usr/lib/Strata/control/serve/muse_kind.py
++++ b/usr/lib/Strata/control/serve/muse_kind.py
+@@ -336,43 +336,27 @@
+ 
+ 
+ def write_images(sources, load, normalize, cancel=None) -> list[str]:
++    import hashlib
+     import os
+     import tempfile
++    from pathlib import Path
++    # Content-addressed, not one mkstemp name per request: serve/server.py keys the prompt cache on
++    # the file path ("image=<path>"), so a fresh name made the same picture miss its own cached prefix.
++    folder = Path(tempfile.gettempdir()) / "strata-muse-images"
++    folder.mkdir(parents=True, exist_ok=True)
+     out: list[str] = []
+-
+-    def _cleanup() -> None:
+-        for p in out:
+-            try:
+-                os.unlink(p)
+-            except OSError:
+-                pass
+-        out.clear()
+-
+-    try:
+-        for src in sources:
+-            if cancel is not None and cancel.is_set():
+-                _cleanup()
+-                return []
+-            raw = load(src)
+-            data = normalize(raw) if normalize is not None else raw
+-            if cancel is not None and cancel.is_set():
+-                _cleanup()
+-                return []
+-            fd, path = tempfile.mkstemp(prefix="strata_muse_img_", suffix=".png")
+-            try:
+-                with os.fdopen(fd, "wb") as f:
+-                    f.write(data)
+-            except Exception:
+-                try:
+-                    os.unlink(path)
+-                except OSError:
+-                    pass
+-                raise
+-            out.append(path)
++    for src in sources:
++        if cancel is not None and cancel.is_set():
++            return []
++        data = normalize(load(src)) if normalize is not None else load(src)
+         if cancel is not None and cancel.is_set():
+-            _cleanup()
+             return []
+-        return out
+-    except BaseException:
+-        _cleanup()
+-        raise
++        p = folder / (hashlib.sha256(data).hexdigest()[:32] + ".png")
++        if not p.exists():
++            tmp = folder / (p.name + f".{os.getpid()}.tmp")
++            tmp.write_bytes(data)
++            tmp.replace(p)      # atomic: a concurrent request sees the whole file or none
++        out.append(str(p))
++    return out
++
++

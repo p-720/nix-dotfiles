@@ -837,7 +837,15 @@ ACTION=="add|change", KERNEL=="event[0-9]*", SUBSYSTEM=="input", ATTRS{name}=="T
     calibre
     xorg.xdpyinfo
     # unstable.postman
-    brave
+    # NOTE flags live in configs/brave-flags.conf; Brave has no runtime flags file,
+    # so they only apply after a rebuild. ANGLE-vulkan entries there break WebGL.
+    (brave.override {
+      commandLineArgs = lib.concatStringsSep " " (
+        lib.filter (l: l != "" && !(lib.hasPrefix "#" l)) (
+          lib.splitString "\n" (builtins.readFile ../../configs/brave-flags.conf)
+        )
+      );
+    })
     d-spy
     slop
     libnotify
