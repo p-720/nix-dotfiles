@@ -5,11 +5,11 @@
 }:
 
 let
-  version = "0.2.40";
+  version = "0.2.42";
 
   src = fetchurl {
     url = "https://github.com/Niko1221/Strata/releases/download/v${version}/Strata-${version}-linux-x86_64.AppImage";
-    sha256 = "sha256-bOkvne+l1yjthzOqbj057LCbqa68qavjE6WcI4gA32s=";
+    sha256 = "sha256-dXmKAGM2UMWHRgwrpE6VYLeq59PM7g49jmSv1znypkQ=";
   };
 
   # extract + wrap by hand instead of wrapType2: its internal extract forwards only

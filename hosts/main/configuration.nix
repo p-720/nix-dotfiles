@@ -311,6 +311,7 @@ ACTION=="add|change", KERNEL=="event[0-9]*", SUBSYSTEM=="input", ATTRS{name}=="T
   # service binds the proxy's port with the same state.json key; the GUI is not involved.
   modules.strataProxy.enable = true;
   modules.strataProxy.user = config.user;
+  # modules.strataProxy.maxImagePixels = 0;
   modules.strataEngine.enable = false;
 
   users.users.${config.user} = {
@@ -872,6 +873,7 @@ ACTION=="add|change", KERNEL=="event[0-9]*", SUBSYSTEM=="input", ATTRS{name}=="T
     my.vectorcraft
     my.strata
     # grok-bot
+    my.vibe-acp
     t3-code
     gh
     playwright-mcp
