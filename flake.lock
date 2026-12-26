@@ -2791,11 +2791,11 @@
         "nixpkgs": "nixpkgs_18"
       },
       "locked": {
-        "lastModified": 1798181508,
-        "narHash": "sha256-mo2w4fNVWTOqHxDn/iWUdY0S6p4ehy4eSXGUHi0MNuI=",
+        "lastModified": 1798248875,
+        "narHash": "sha256-aiajQyJvS1QGwI/pFO3UB+SLp64drtlDdytIYEVmUk4=",
         "owner": "omarcresp",
         "repo": "t3code-flake",
-        "rev": "5424d5b334423539bfe6f26b645c02e123612ef6",
+        "rev": "0127cc57e244b4ebbc9a28cab8de68aae2a95011",
         "type": "github"
       },
       "original": {
