@@ -42,8 +42,10 @@ in {
     # update, so a full replacement would be clobbered and take env overrides with it.
     systemd.user.units."t3code.service" = {
       overrideStrategy = "asDropin";
-      unitConfig.Description = "T3 Code server";
-      serviceConfig.Environment = "LD_LIBRARY_PATH=${browserLibs}";
+      text = ''
+        [Service]
+        Environment=LD_LIBRARY_PATH=${browserLibs}
+      '';
     };
   };
 }
